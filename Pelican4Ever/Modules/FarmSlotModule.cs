@@ -953,12 +953,15 @@ namespace Pelican4Ever.Modules
                             SetTileIfValid(back, sheetOutdoors, lx, 7, 586);
 
                             SetTileIfValid(back, sheetOutdoors, rx, 0, 350);
-                            SetTileIfValid(back, sheetOutdoors, rx, 1, 350);
-                            SetTileIfValid(back, sheetOutdoors, rx, 2, 278);
-                            SetTileIfValid(back, sheetOutdoors, rx, 3, 588);
+                            SetTileIfValid(back, sheetOutdoors, rx, 1, 375);
+                            SetTileIfValid(back, sheetOutdoors, rx, 2, 175);
+                            for (int y = 3; y <= 7; y++)
+                            {
+                                SetTileIfValid(back, sheetOutdoors, rx, y, 537);
+                            }
 
                             SetTileIfValid(back, sheetOutdoors, 18, 3, 202);
-                            SetTileIfValid(back, sheetOutdoors, 19, 3, 588);
+                            SetTileIfValid(back, sheetOutdoors, 19, 3, 563);
                             for (int y = 4; y <= 7; y++)
                             {
                                 SetTileIfValid(back, sheetOutdoors, 18, y, 587);
