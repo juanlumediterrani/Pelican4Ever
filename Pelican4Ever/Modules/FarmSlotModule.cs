@@ -939,7 +939,7 @@ namespace Pelican4Ever.Modules
                         SetTileIfValid(bld, sheetOutdoors, rx, 5, 491);
                         SetTileIfValid(bld, sheetOutdoors, rx, 6, 516);
                         SetTileIfValid(bld, sheetOutdoors, rx, 7, 541);
-                        if (back != null) SetTileIfValid(back, sheetOutdoors, rx, 8, 645);
+                        if (back != null) SetTileIfValid(back, sheetOutdoors, rx, 8, 562);
 
                         // Transiciones suaves hierba/tierra a los lados y en la boca del desfiladero
                         if (back != null)
@@ -958,12 +958,14 @@ namespace Pelican4Ever.Modules
                             SetTileIfValid(back, sheetOutdoors, rx, 3, 588);
 
                             SetTileIfValid(back, sheetOutdoors, 18, 3, 202);
-                            SetTileIfValid(back, sheetOutdoors, 19, 3, 177);
-                            for (int y = 4; y <= 8; y++)
+                            SetTileIfValid(back, sheetOutdoors, 19, 3, 588);
+                            for (int y = 4; y <= 7; y++)
                             {
                                 SetTileIfValid(back, sheetOutdoors, 18, y, 587);
-                                SetTileIfValid(back, sheetOutdoors, 19, y, 587);
+                                SetTileIfValid(back, sheetOutdoors, 19, y, 588);
                             }
+                            SetTileIfValid(back, sheetOutdoors, 18, 8, 587);
+                            SetTileIfValid(back, sheetOutdoors, 19, 8, 645);
                         }
 
                         // Limpiar Front y AlwaysFront solo en el desfiladero (x = 17..20, y = 3..8)
