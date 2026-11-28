@@ -16,6 +16,7 @@ idénticos en los tres idiomas.
 | Anfitrión en un VPS | [ES](despliegue/host-vps.md) · [EN](despliegue/host-vps.en.md) · [中文](despliegue/host-vps.zh-CN.md) | Anfitrión | Servidor 24/7 en un VPS Linux: instalación, `Xvfb`, systemd, firewall, copias, actualizaciones y diagnóstico |
 | Anfitrión en local | [ES](despliegue/host-local.md) · [EN](despliegue/host-local.en.md) · [中文](despliegue/host-local.zh-CN.md) | Anfitrión | Partida anfitriona en tu propio equipo: configuración, altas de jugadores |
 | Modo cliente | [ES](despliegue/cliente.md) · [EN](despliegue/cliente.en.md) · [中文](despliegue/cliente.zh-CN.md) | Jugador | Instalar el mod, conectarse a un servidor, emparejamiento por huella, comandos de chat |
+| Cliente Android *(solo cliente)* | [ES](despliegue/cliente-android.md) · [EN](despliegue/cliente-android.en.md) · [中文](despliegue/cliente-android.zh-CN.md) | Jugador (Android) | Instalación en Android (**solo modo cliente**), SMAPI `v4.3.2.1` (`SMAPI Launcher v1.1.7`), ajuste de `SpaceCore` y rutas de dispositivo |
 | Servidor preview | [ES](servidor-preview.md) · [EN](servidor-preview.en.md) · [中文](servidor-preview.zh-CN.md) | Tester | Entrar en el **servidor oficial de pruebas**, con sus requisitos de modpack y la aprobación de dispositivo |
 
 ## Referencia
@@ -55,7 +56,7 @@ git checkout feat/web-panel -- Pelican4Ever/assets/dashboard.html \
 
 ## Reglas de la casa
 
-- El juego es **Stardew Valley 1.6.15** con **SMAPI 4.1+**.
+- El juego es **Stardew Valley 1.6.15** en PC/Linux con **SMAPI 4.1+** (probado en `4.5.2`). En **Android (solo modo cliente)** está probado en **Stardew Valley 1.6.15.3** con **SMAPI v4.3.2.1** (**SMAPI Launcher v1.1.7**, fork NRTnarathip).
 - El mod se llama **Pelican 4Ever** (`Pelican4Ever.SVRTMP`); la versión vigente se declara en [`Pelican4Ever/manifest.json`](../Pelican4Ever/manifest.json) y la compatibilidad mínima de cliente en [ADR-0012](adr/0012-client-version-compatibility-and-branching.md).
 - El servidor expone **un solo puerto público**: UDP `24642`. La API de anfitrión (`8085`) se
   queda en loopback.

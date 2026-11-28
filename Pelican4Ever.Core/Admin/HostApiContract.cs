@@ -86,6 +86,8 @@ namespace Pelican4Ever.Core.Admin
         public int PendingMarketGold { get; set; }
         public bool IsClaimed { get; set; }
         public string? OwnerTokenMasked { get; set; }
+        public string DiscordUserId { get; set; } = string.Empty;
+        public string DiscordAlias { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -375,7 +377,7 @@ namespace Pelican4Ever.Core.Admin
         public long? EventId { get; set; }
     }
 
-    /// <summary>Ticket activo en el protocolo de admisión de Putre.</summary>
+    /// <summary>Entrada de ticket heredada (siempre vacía tras consolidar admisión directa en #pelican-gate).</summary>
     public sealed class HostProbationTicketDto
     {
         public string DiscordUserId { get; set; } = string.Empty;
@@ -384,7 +386,7 @@ namespace Pelican4Ever.Core.Admin
         public string ExpiresAtUtc { get; set; } = string.Empty;
     }
 
-    /// <summary>Estado conductual y de observación de un jugador admitido por Putre.</summary>
+    /// <summary>Estado conductual y de observación de un jugador admitido por #pelican-gate.</summary>
     public sealed class HostProbationDeviceDto
     {
         public string Fingerprint { get; set; } = string.Empty;
@@ -519,8 +521,8 @@ namespace Pelican4Ever.Core.Admin
             new("GET",  "/api/v1/host/commands",          MutatesGameState: false, "Lista cerrada de comandos de consola de Pelican que se pueden ejecutar a distancia, con su riesgo."),
             new("POST", "/api/v1/host/command",           MutatesGameState: true,  "Ejecuta un comando de consola de la lista de permitidos y devuelve lo que escribe en el registro."),
             new("GET",  "/api/v1/host/render",            MutatesGameState: false, "Estado del dibujado del host (servidor sin dibujado) y préstamos vigentes."),
-            new("POST", "/api/v1/host/render",            MutatesGameState: false, "Pide o retira un préstamo de dibujado con caducidad (Voyager, Putre, diagnóstico)."),
-            new("GET",  "/api/v1/host/probation",         MutatesGameState: false, "Cupo de admisión de Putre (2 máximo), tickets, jugadores en observación conductual y lista negra."),
+            new("POST", "/api/v1/host/render",            MutatesGameState: false, "Pide o retira un préstamo de dibujado con caducidad (Voyager, Yuki, diagnóstico)."),
+            new("GET",  "/api/v1/host/probation",         MutatesGameState: false, "Cupo de admisión autónoma (2 en observación inicial máximo), jugadores en observación/vigilancia conductual y lista negra."),
             new("GET",  "/api/v1/host/health",            MutatesGameState: false, "Salud atómica del host fuera del hilo del juego (Lockdown/Degraded/Ok, parches, versiones y latido de tick).")
         };
 

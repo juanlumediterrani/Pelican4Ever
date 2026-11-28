@@ -133,12 +133,8 @@ public class ServerConfigTests
     {
         var config = new ServerConfig();
         Assert.True(config.RequirePairingWhitelist);
-        Assert.Equal(72, config.PairingInviteTtlHours);
         Assert.False(config.ProtectPublicHubs);
         Assert.Empty(config.Validate());
-
-        var invalidTtl = new ServerConfig { PairingInviteTtlHours = 0 };
-        Assert.Contains(invalidTtl.Validate(), e => e.Contains(nameof(ServerConfig.PairingInviteTtlHours)));
     }
 
     [Theory]

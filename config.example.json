@@ -53,7 +53,6 @@
   "DedicatedServerMode": false,
   "RequireClientMod": true,
   "RequirePairingWhitelist": true,
-  "PairingInviteTtlHours": 72,
   "ProtectPublicHubs": false,
   "HideClientIpInChat": true,
   "RequiredClientMods": [

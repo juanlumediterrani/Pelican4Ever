@@ -11,7 +11,7 @@
 
 ## 1. Purpose, Scope, and Normative Glossary
 
-**Pelican 4Ever** transforms **Stardew Valley 1.6.15+** (on **SMAPI 4.1+**) from a synchronous co-op game of 14-minute days into a **persistent real-time world (1:1 scale)** operated 24/7 for communities of **4 to 16 players**.
+**Pelican 4Ever** transforms **Stardew Valley 1.6.15+** (on **SMAPI 4.1+** for PC/Linux; **Android** clients tested on **Stardew Valley 1.6.15.3** with **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** by NRTnarathip, **client mode only**) from a synchronous co-op game of 14-minute days into a **persistent real-time world (1:1 scale)** operated 24/7 for communities of **4 to 16 players**.
 
 ### 1.1 Core Concept and Scale
 
@@ -22,6 +22,7 @@
 ### 1.2 Out of Scope
 
 * Vanilla clients without SMAPI or the required modpack (`RequiredClientMods`).
+* Running host/server mode on Android (Android is supported in **client mode only**, see the [Android client guide](docs/despliegue/cliente-android.en.md)).
 * Cryptographic anti-cheat against arbitrary modification of a client's local DLL beyond modpack checks, device signatures, and Host authoritative invariants.
 * Storing server secrets or Discord/API tokens inside client configuration files.
 * Hot in-place save restores without stopping the game process (restores always run offline via `Putre` / `saves.restore`, [ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.en.md)).

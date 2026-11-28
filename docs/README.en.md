@@ -15,6 +15,7 @@ languages.
 | Hosting on a VPS | [ES](despliegue/host-vps.md) · [EN](despliegue/host-vps.en.md) · [中文](despliegue/host-vps.zh-CN.md) | Host | 24/7 server on a Linux VPS: installation, `Xvfb`, systemd, firewall, backups, updates and diagnostics |
 | Hosting locally | [ES](despliegue/host-local.md) · [EN](despliegue/host-local.en.md) · [中文](despliegue/host-local.zh-CN.md) | Host | Host save on your own machine: configuration, player registrations |
 | Client mode | [ES](despliegue/cliente.md) · [EN](despliegue/cliente.en.md) · [中文](despliegue/cliente.zh-CN.md) | Player | Install the mod, connect to a server, pairing by fingerprint, chat commands |
+| Android client *(client only)* | [ES](despliegue/cliente-android.md) · [EN](despliegue/cliente-android.en.md) · [中文](despliegue/cliente-android.zh-CN.md) | Player (Android) | Android setup (**client mode only**), SMAPI `v4.3.2.1` (`SMAPI Launcher v1.1.7`), `SpaceCore` adjustment, and device paths |
 | Preview server | [ES](servidor-preview.md) · [EN](servidor-preview.en.md) · [中文](servidor-preview.zh-CN.md) | Tester | Join the **official test server**, with its modpack requirements and device approval |
 
 ## Reference
@@ -50,8 +51,8 @@ git checkout feat/web-panel -- Pelican4Ever/assets/dashboard.html \
 
 ## House rules
 
-- The game is **Stardew Valley 1.6.15** with **SMAPI 4.1+**.
-- The mod is called **Pelican 4Ever** (`Pelican4Ever.SVRTMP`), current version **0.4.9**.
+- The game is **Stardew Valley 1.6.15** on PC/Linux with **SMAPI 4.1+** (tested on `4.5.2`). On **Android (client mode only)** it is tested on **Stardew Valley 1.6.15.3** with **SMAPI v4.3.2.1** (**SMAPI Launcher v1.1.7**, NRTnarathip fork).
+- The mod is called **Pelican 4Ever** (`Pelican4Ever.SVRTMP`); the current version is declared in [`Pelican4Ever/manifest.json`](../Pelican4Ever/manifest.json) and minimum client compatibility in [ADR-0012](adr/0012-client-version-compatibility-and-branching.md).
 - The server exposes **a single public port**: UDP `24642`. The host API (`8085`) stays on
   loopback.
 - `config.json` is **validated at startup**: if anything does not add up, the mod does not

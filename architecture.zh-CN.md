@@ -3,6 +3,7 @@
 ## 1. 技术栈与拓扑结构
 
 * **目标平台：** Stardew Valley **1.6.15**（64 位）运行在 Linux（`x86_64`）上，使用 **SMAPI 4.1+**（已在 SMAPI 4.5.2 上测试）与 **Harmony 2.x**（`Lib.Harmony`）执行。
+* **Android 客户端（仅限客户端模式）：** 已在 Stardew Valley **1.6.15.3**（`arm64-v8a`）与 NRTnarathip 分支（**SMAPI v4.3.2.1** 搭配 **SMAPI Launcher v1.1.7**）上验证通过（自 `Pelican 4Ever 0.5.4+` 起），通过 `AndroidMenuCompat`（反射访问 `CarpenterMenu` 与 `PurchaseAnimalsMenu` 以避免损坏的 IL 引用）以及 `ModEntry` 中的多人解锁和开屏跳过实现兼容（见 [Android 指南](docs/despliegue/cliente-android.zh-CN.md)）。
 * **专用服务器（原生 1.6 + 容器）：**
   * Stardew Valley 1.6.15 原生支持自动化主机托管（`Game1.HasDedicatedHost`、`Game1.IsDedicatedHost`、`Farmer.IsDedicatedPlayer` 以及通过 `player.team.hasDedicatedHost.Value = true` 启用的 `StardewValley.Network.Dedicated.DedicatedServer` 类）。
   * 部署依赖 **JunimoServer**（或使用 `xvfb` + `noVNC` 的 Linux Docker 容器），将原生 `DedicatedServer` 机器人与 `Pelican 4Ever` 的连续时钟规则结合起来（防止 `DedicatedServer.Tick()` 在 `onlineIds.Count == 0` 时暂停世界）。

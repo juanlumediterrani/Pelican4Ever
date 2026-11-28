@@ -11,7 +11,7 @@
 
 ## 1. 目的、范围与规范术语表
 
-**Pelican 4Ever** 将 **Stardew Valley 1.6.15+**（基于 **SMAPI 4.1+**）从同步回合制、每日 14 分钟的合作游戏，改造为面向 **4 至 16 名玩家**社群 7×24 运行的 **1:1 实时持久世界**。
+**Pelican 4Ever** 将 **Stardew Valley 1.6.15+**（PC/Linux 基于 **SMAPI 4.1+**；**Android** 客户端已在 **Stardew Valley 1.6.15.3** 与 NRTnarathip 的 **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** 上测试通过，**仅限客户端模式**）从同步回合制、每日 14 分钟的合作游戏，改造为面向 **4 至 16 名玩家**社群 7×24 运行的 **1:1 实时持久世界**。
 
 ### 1.1 核心概念与规模
 
@@ -22,6 +22,7 @@
 ### 1.2 范围之外
 
 * 未安装 SMAPI 或未匹配所需模组包（`RequiredClientMods`）的原版客户端。
+* 在 Android 上运行主机/服务器模式（Android **仅支持客户端模式**，见 [Android 客户端指南](docs/despliegue/cliente-android.zh-CN.md)）。
 * 超出模组包校验、设备签名与主机权威不变量之外的、针对篡改本地 DLL 客户端的密码学反作弊。
 * 在客户端配置文件中保存服务器密钥、Discord 令牌或主机 API 令牌。
 * 不停止游戏进程的热恢复存档（恢复操作始终在停机状态下由 `Putre` / `saves.restore` 执行，见 [ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.zh-CN.md)）。

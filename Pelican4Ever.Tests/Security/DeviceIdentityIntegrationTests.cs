@@ -66,42 +66,46 @@ namespace Pelican4Ever.Tests.Security
             var mtxChallenge = challengeManager.Issue(mtxOriginalIp, BaseTime, $"{mtxOriginalIp}:24642");
             byte[] mtxSig = mtxKey.Sign(mtxChallenge.BuildSignBytes());
 
-            // Registro en PendingEnrollments tras validar firma
-            var enrollMtx = DeviceEnrollmentLogic.ProcessEnrollment(
-                state,
+            // Servidor verifica firma ECDSA y registra observación sin invitación previa
+            Assert.True(challengeManager.TryVerifyAndConsume(
+                mtxOriginalIp,
                 mtxChallenge.Nonce,
                 mtxSpki,
                 mtxSig,
-                mtxOriginalIp,
                 BaseTime,
-                challengeManager,
-                out var mtxEnrollmentReq,
-                out _);
-            // Sin invitación previa, una solicitud no autorizada no puede entrar al lobby
-            Assert.Equal(EnrollmentResult.DeniedNoInvite, enrollMtx);
-
-            // Propietario genera invitación de 72h para mTx y mTx repite desafío
-            ClientPairingLogic.CreateInvite(state, "mTx", mtxOriginalIp, TimeSpan.FromHours(72), BaseTime);
-            var mtxChallenge2 = challengeManager.Issue(mtxOriginalIp, BaseTime.AddSeconds(1), $"{mtxOriginalIp}:24642");
-            byte[] mtxSig2 = mtxKey.Sign(mtxChallenge2.BuildSignBytes());
-            Assert.Equal(EnrollmentResult.PendingApproval, DeviceEnrollmentLogic.ProcessEnrollment(
-                state,
-                mtxChallenge2.Nonce,
-                mtxSpki,
-                mtxSig2,
-                mtxOriginalIp,
-                BaseTime.AddSeconds(1),
-                challengeManager,
-                out _,
+                out string mtxVerifiedObsFp,
                 out _));
+            Assert.Equal(mtxFp, mtxVerifiedObsFp);
+            Assert.False(FarmhandAuthLogic.CanAccessFarmhandList(state, true, false, mtxFp, out _));
+
+            var mtxObservations = new[]
+            {
+                new UnpairedHandshakeObservation
+                {
+                    Fingerprint = mtxFp,
+                    PublicKeyBase64 = mtxKey.GetPublicKeyBase64(),
+                    RemoteIp = mtxOriginalIp,
+                    ObservedAtUtc = BaseTime
+                }
+            };
 
             // Copia de seguridad verificable previa a migrar
             Assert.True(DeviceMigrationLogic.CreateVerifiableBackup(sidecarPath, state, BaseTime, out var mtxBackup, out _));
+            Assert.NotNull(mtxBackup);
 
-            // Propietario ejecuta migración vinculando huella a mTx
-            Assert.True(DeviceMigrationLogic.MigratePlayer(state, mtxFp, "mTx", BaseTime.AddMinutes(2), out var mtxDev, out _, out string migMsg));
+            // Propietario ejecuta migración vinculando huella a mTx desde la observación verificada
+            Assert.True(DeviceMigrationLogic.MigratePlayer(
+                state,
+                mtxFp[..12],
+                "mTx",
+                BaseTime.AddMinutes(2),
+                out var mtxDev,
+                out _,
+                out string migMsg,
+                mtxObservations));
             Assert.Equal(mtxId, mtxDev!.BoundPlayerId);
             Assert.Equal(mtxFp, state.Players[mtxId].OwnerToken);
+            Assert.Equal("mTx", state.Players[mtxId].DiscordAlias);
             Assert.DoesNotContain("legacy_compromised_token_mtx", state.AuthorizedClients.Keys);
 
             // ────────────────── 3. mTx cambia de IP y entra sin invitación ──────────────────
@@ -126,38 +130,42 @@ namespace Pelican4Ever.Tests.Security
             // Host autoriza a mTx entrar en su slot 555L
             Assert.Equal(SlotSelectionResult.AllowedExisting, FarmhandAuthLogic.AuthorizeSlotSelection(state, mtxId, verifiedMtxFp, out _));
 
-            // ────────────────── 4. Alta asíncrona de Dextrure (nuevo jugador) ──────────────────
+            // ────────────────── 4. Admisión autónoma en 1 paso de Dextrure (#pelican-gate) ──────────────────
             string dexIp = "190.10.20.30";
-            ClientPairingLogic.CreateInvite(state, "Dextrure", dexIp, TimeSpan.FromHours(72), BaseTime.AddHours(2));
-
             using var dexKey = DeviceKeyPair.Generate();
             byte[] dexSpki = dexKey.ExportPublicKeySpki();
             string dexFp = dexKey.GetFingerprint();
 
             var dexChallenge = challengeManager.Issue(dexIp, BaseTime.AddHours(2), $"{dexIp}:24642");
             byte[] dexSig = dexKey.Sign(dexChallenge.BuildSignBytes());
+            Assert.True(challengeManager.TryVerifyAndConsume(dexIp, dexChallenge.Nonce, dexSpki, dexSig, BaseTime.AddHours(2), out _, out _));
 
-            Assert.Equal(EnrollmentResult.PendingApproval, DeviceEnrollmentLogic.ProcessEnrollment(
-                state,
-                dexChallenge.Nonce,
-                dexSpki,
-                dexSig,
-                dexIp,
-                BaseTime.AddHours(2),
-                challengeManager,
-                out var dexEnrollment,
-                out _));
+            var dexObservations = new[]
+            {
+                new UnpairedHandshakeObservation
+                {
+                    Fingerprint = dexFp,
+                    PublicKeyBase64 = dexKey.GetPublicKeyBase64(),
+                    RemoteIp = dexIp,
+                    ObservedAtUtc = BaseTime.AddHours(2)
+                }
+            };
 
-            // Aprobación fuera de banda por el propietario (Putre DM o p4e_pair_approve)
-            Assert.True(DeviceEnrollmentLogic.ApproveEnrollment(
+            // El jugador pega su huella en #pelican-gate; su usuario de Discord queda como alias
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
                 state,
-                dexFp,
-                0,
-                BaseTime.AddHours(2),
+                "999000111222333444",
+                "dextrure_dc",
+                dexFp[..12],
+                dexObservations,
+                BaseTime.AddHours(2).AddMinutes(1),
                 out var dexDev,
                 out _));
             Assert.NotNull(dexDev);
             Assert.Equal(DeviceStatus.Active, dexDev!.Status);
+            Assert.Equal(ProbationStage.Observing, dexDev.ProbationStage);
+            Assert.Equal("dextrure_dc", dexDev.Alias);
+            Assert.Equal("999000111222333444", dexDev.DiscordUserId);
             Assert.Equal(0, dexDev.BoundPlayerId); // Libre para seleccionar slot
 
             // Dextrure obtiene la lista de peones higienizada
@@ -170,19 +178,25 @@ namespace Pelican4Ever.Tests.Security
             Assert.Equal(SlotSelectionResult.DeniedBelongsToAnother, FarmhandAuthLogic.AuthorizeSlotSelection(state, mtxId, dexFp, out string denyMsg));
             Assert.Contains("otro jugador", denyMsg);
 
-            // Dextrure selecciona una ranura libre nueva (1002L) -> PERMITIDO
+            // Dextrure selecciona una ranura libre nueva (1002L) -> PERMITIDO (y hereda alias/ID de Discord)
             long freeSlotId = 1002L;
             Assert.Equal(SlotSelectionResult.AllowedClaimedNew, FarmhandAuthLogic.AuthorizeSlotSelection(state, freeSlotId, dexFp, out _));
             dexDev.BoundPlayerId = freeSlotId;
             var dexRecord = state.GetOrCreatePlayer(freeSlotId, "Dextrure");
             dexRecord.OwnerToken = dexFp;
+            dexRecord.DiscordAlias = dexDev.Alias;
+            dexRecord.DiscordUserId = dexDev.DiscordUserId;
+
+            // Al pasar 15m entra en vigilancia de 2h y libera el hueco de admisión
+            Assert.True(ProbationAndBlacklistLogic.AdvanceToWatching(state, dexFp[..12], BaseTime.AddHours(2).AddMinutes(16), out _, out _));
+            Assert.Equal(0, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
 
             // Dextrure intenta ahora tomar una segunda ranura libre (1003L) -> RECHAZADO
             Assert.Equal(SlotSelectionResult.DeniedAlreadyHasBoundPlayer, FarmhandAuthLogic.AuthorizeSlotSelection(state, 1003L, dexFp, out _));
 
             // ────────────────── 6. Revocación de Dextrure ──────────────────
-            // Propietario revoca a Dextrure por extravío o incidente
-            Assert.True(ClientPairingLogic.Revoke(state, "Dextrure", out var affectedIds, out _));
+            // Propietario revoca a Dextrure por alias/Discord sin depender de IP
+            Assert.True(ClientPairingLogic.Revoke(state, "dextrure_dc", out var affectedIds, out _));
             Assert.Contains(freeSlotId, affectedIds);
             Assert.Equal(DeviceStatus.Revoked, state.AuthorizedDevices[dexFp].Status);
 

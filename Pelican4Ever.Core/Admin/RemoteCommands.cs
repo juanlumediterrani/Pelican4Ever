@@ -59,19 +59,17 @@ namespace Pelican4Ever.Core.Admin
             new("p4e_claim_list", RemoteCommandRisk.Read, 0, 0, "p4e_claim_list"),
             new("p4e_pair_list", RemoteCommandRisk.Read, 0, 0, "p4e_pair_list"),
             new("p4e_checkpoint_now", RemoteCommandRisk.Safe, 0, 0, "p4e_checkpoint_now"),
-            new("p4e_pair_allow", RemoteCommandRisk.Safe, 2, 2, "p4e_pair_allow <usuario> <ip>", CheckPairAllow),
-            new("p4e_pair_approve", RemoteCommandRisk.Sensitive, 1, 2, "p4e_pair_approve <huella_o_alias> [peon_id]"),
+            new("p4e_pair_approve", RemoteCommandRisk.Sensitive, 1, 2, "p4e_pair_approve <huella> [alias_o_peon]"),
             new("p4e_migrate_player", RemoteCommandRisk.Sensitive, 2, 2, "p4e_migrate_player <huella_o_alias> <peon_o_nombre>"),
             new("p4e_claim_reset", RemoteCommandRisk.Sensitive, 1, 1, "p4e_claim_reset <nombre_o_id>"),
-            new("p4e_pair_revoke", RemoteCommandRisk.Sensitive, 1, 1, "p4e_pair_revoke <usuario_o_ip_o_id>"),
+            new("p4e_pair_revoke", RemoteCommandRisk.Sensitive, 1, 1, "p4e_pair_revoke <huella_alias_discord_o_id>"),
             new("p4e_forage_wave", RemoteCommandRisk.Sensitive, 0, 0, "p4e_forage_wave"),
             new("p4e_festival_move", RemoteCommandRisk.Sensitive, 3, 3, "p4e_festival_move <spring|summer|fall|winter> <díaActual> <díaNuevo>", CheckFestivalMove),
             new("p4e_time", RemoteCommandRisk.Sensitive, 1, 3, "p4e_time <+X|-X|reset|set HH:mm> [confirmar]", CheckTime),
             new("p4e_probation_status", RemoteCommandRisk.Read, 0, 0, "p4e_probation_status"),
-            new("p4e_probation_ticket", RemoteCommandRisk.Safe, 2, 2, "p4e_probation_ticket <discord_id> <alias>"),
-            new("p4e_probation_approve", RemoteCommandRisk.Safe, 2, 2, "p4e_probation_approve <discord_id> <huella>"),
+            new("p4e_probation_admit", RemoteCommandRisk.Safe, 3, 3, "p4e_probation_admit <discord_id> <alias> <huella>"),
+            new("p4e_probation_watch", RemoteCommandRisk.Safe, 1, 1, "p4e_probation_watch <objetivo>"),
             new("p4e_probation_graduate", RemoteCommandRisk.Safe, 1, 1, "p4e_probation_graduate <objetivo>"),
-            new("p4e_probation_cancel", RemoteCommandRisk.Safe, 1, 1, "p4e_probation_cancel <discord_id_o_alias>"),
             new("p4e_probation_blacklist", RemoteCommandRisk.Safe, 2, 16, "p4e_probation_blacklist <objetivo> <motivo...>"),
             new("p4e_blacklist_remove", RemoteCommandRisk.Sensitive, 1, 1, "p4e_blacklist_remove <huella_o_discord_o_alias>"),
         };
@@ -117,13 +115,6 @@ namespace Pelican4Ever.Core.Admin
                 return "La estación debe ser spring, summer, fall o winter.";
             if (!int.TryParse(args[1], out int from) || !int.TryParse(args[2], out int to) || from is < 1 or > 28 || to is < 1 or > 28)
                 return "Los días deben ser números entre 1 y 28.";
-            return null;
-        }
-
-        private static string? CheckPairAllow(IReadOnlyList<string> args)
-        {
-            if (!ClientPairingLogic.IsValidInviteIp(args[1], out _, out string? error))
-                return error;
             return null;
         }
     }

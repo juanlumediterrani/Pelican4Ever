@@ -7,7 +7,8 @@
 > **preview 服务器要求完整的模组包，且必须是精确版本。** 它并不是一个
 > "开放"的服务器：如果你缺少某个模组或版本不一致，服务器会在你进入时把你踢出。
 
-相关文档：[despliegue/cliente.zh-CN.md](despliegue/cliente.zh-CN.md)（完整的客户端指南）
+相关文档：[despliegue/cliente.zh-CN.md](despliegue/cliente.zh-CN.md)（完整的客户端指南）·
+[despliegue/cliente-android.zh-CN.md](despliegue/cliente-android.zh-CN.md)（Android 指南，仅限客户端模式）
 
 ---
 
@@ -15,10 +16,10 @@
 
 | 项目 | 版本 |
 | --- | --- |
-| Stardew Valley | 1.6.15 |
-| SMAPI | 4.1 或更高 |
-| Pelican 4Ever | 0.2.0 |
-| 模组包 | **精确版本**（见下表） |
+| Stardew Valley | 1.6.15（PC）· **1.6.15.3**（Android，仅限客户端） |
+| SMAPI | PC：4.1 或更高 · Android（NRTnarathip，仅限客户端）：**SMAPI v4.3.2.1**（搭配 **SMAPI Launcher v1.1.7**） |
+| Pelican 4Ever | **0.5.4+**（当前系列 `0.5.6`，最低兼容版本见 [ADR-0012](adr/0012-client-version-compatibility-and-branching.md)） |
+| 模组包 | **精确版本**（见下表；Android 端请查看 [despliegue/cliente-android.zh-CN.md](despliegue/cliente-android.zh-CN.md) 中的 `SpaceCore` 说明） |
 | 设备批准 | 是，需要配对 |
 
 ### 服务器要求的模组包

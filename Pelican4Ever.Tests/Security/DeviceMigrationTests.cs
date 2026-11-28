@@ -146,41 +146,32 @@ namespace Pelican4Ever.Tests.Security
                 BoundPlayerId = mtxPlayerId
             };
 
-            // Invitación temporal por IP para el nuevo cliente
-            var invite = ClientPairingLogic.CreateInvite(state, "mTx", "83.44.12.34", TimeSpan.FromHours(72), BaseTime);
-
             // Nuevo par de claves de mTx en su dispositivo
             using var clientKey = DeviceKeyPair.Generate();
-            byte[] spki = clientKey.ExportPublicKeySpki();
             string fp = clientKey.GetFingerprint();
 
-            // Desafío firmado con prueba de posesión
-            var challengeManager = new ServerChallengeManager();
-            var challenge = challengeManager.Issue("83.44.12.34", BaseTime, "83.44.12.34:24642");
-            byte[] sig = clientKey.Sign(challenge.BuildSignBytes());
-
-            // Registro de alta pendiente tras validar el desafío
-            var enrollLogic = DeviceEnrollmentLogic.ProcessEnrollment(
-                state,
-                challenge.Nonce,
-                spki,
-                sig,
-                "83.44.12.34",
-                BaseTime,
-                challengeManager,
-                out var enrollment,
-                out _);
-            Assert.Equal(EnrollmentResult.PendingApproval, enrollLogic);
+            // Desafío firmado verificado (observación reciente sin invitación por IP)
+            var observations = new[]
+            {
+                new UnpairedHandshakeObservation
+                {
+                    Fingerprint = fp,
+                    PublicKeyBase64 = clientKey.GetPublicKeyBase64(),
+                    RemoteIp = "83.44.12.34",
+                    ObservedAtUtc = BaseTime
+                }
+            };
 
             // Migración explícita aprobada por el propietario del host
             bool migrated = DeviceMigrationLogic.MigratePlayer(
                 state,
-                fp,
+                fp[..12],
                 "mTx",
                 BaseTime.AddMinutes(5),
                 out AuthorizedDevice? authorized,
                 out PlayerRecord? boundPlayer,
-                out string message);
+                out string message,
+                observations);
 
             Assert.True(migrated, message);
             Assert.NotNull(authorized);
@@ -195,16 +186,13 @@ namespace Pelican4Ever.Tests.Security
 
             // 2. Token legado retirado y sustituido por la huella pública
             Assert.Equal(fp, boundPlayer.OwnerToken);
+            Assert.Equal("mTx", boundPlayer.DiscordAlias);
             Assert.DoesNotContain("legacy_juanlu_secret_token", state.AuthorizedClients.Keys);
 
             // 3. Dispositivo autorizado activo vinculado al personaje
             Assert.True(state.AuthorizedDevices.ContainsKey(fp));
             Assert.Equal(DeviceStatus.Active, state.AuthorizedDevices[fp].Status);
             Assert.Equal(mtxPlayerId, state.AuthorizedDevices[fp].BoundPlayerId);
-
-            // 4. Solicitud pendiente e invitación consumidas
-            Assert.Empty(state.PendingEnrollments);
-            Assert.Empty(state.PairingInvites);
         }
 
         [Fact]
@@ -289,22 +277,19 @@ namespace Pelican4Ever.Tests.Security
             // Migración explícita
             Assert.True(DeviceMigrationLogic.MigratePlayer(state, fp, "mTx", BaseTime, out _, out _, out _));
 
-            // Simular que mTx se conecta desde una IP COMPLETAMENTE DISTINTA (ej. 92.50.10.20)
-            string newIp = "92.50.10.20";
-
             // 1. IsDeviceAuthorized lo reconoce por huella digital independientemente de la IP
             Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(state, fp, out var dev));
             Assert.Equal(mtxPlayerId, dev!.BoundPlayerId);
 
-            // 2. IsClientTokenAuthorized lo reconoce por huella y actualiza LastSeenIp si aplica
-            Assert.Equal(LobbyAccessResult.AllowedPaired, ClientPairingLogic.EvaluateLobbyAccess(state, requireWhitelist: true, fp, newIp, BaseTime.AddDays(1)));
+            // 2. FarmhandAuthLogic autoriza acceso al lobby únicamente con la huella ECDSA
+            Assert.True(FarmhandAuthLogic.CanAccessFarmhandList(state, requireWhitelist: true, isLoopback: false, fp, out _));
 
             // 3. PlayerAuthLogic concede acceso al peón para la huella pública
             Assert.Equal(AuthResult.Allowed, PlayerAuthLogic.ValidateOrClaim(player, fp));
 
             // 4. El atacante con solo el token antiguo "legacy_token_old" es tajantemente denegado
             Assert.Equal(AuthResult.DeniedMismatch, PlayerAuthLogic.ValidateOrClaim(player, "legacy_token_old"));
-            Assert.False(ClientPairingLogic.IsClientTokenAuthorized(state, "legacy_token_old", out _));
+            Assert.False(ServerDeviceRegistry.IsDeviceAuthorized(state, "legacy_token_old", out _));
         }
 
         [Fact]

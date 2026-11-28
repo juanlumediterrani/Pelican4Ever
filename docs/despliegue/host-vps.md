@@ -333,23 +333,16 @@ El catálogo completo de rutas y de comandos remotos está en [../host-api.md](.
 
 ### Dar de alta a un jugador
 
-1. Crea una **invitación** ligada a la IP del jugador (código de 6 caracteres, un solo uso,
-   caducidad `PairingInviteTtlHours`, por defecto 72 h):
+1. El jugador conecta una vez por *Conexión Directa*: el servidor valida su saludo ECDSA (`P4E\x02`), registra la observación en memoria (15 min) y lo desconecta mostrando su **huella corta** (12 hexadecimales).
+2. En el despliegue con Yuki (`#pelican-gate`), el jugador pega la huella en `#pelican-gate` para quedar admitido automáticamente (si `auto-approve` está activo) con su `@usuario` de Discord como alias. Para aprobación manual directa vía API remota:
    ```bash
    curl -s -X POST -H "$H" http://127.0.0.1:8085/api/v1/host/command \
-     -d '{"command":"p4e_pair_allow","args":["nombre","IP_DEL_JUGADOR"]}'
+     -d '{"command":"p4e_pair_approve","args":["a1b2c3d4e5f6","alias_discord"]}'
    ```
-2. El jugador conecta una vez: el servidor registra la solicitud y lo desconecta mostrando su
-   **huella corta** (12 hexadecimales).
-3. Aprueba la huella:
-   ```bash
-   curl -s -X POST -H "$H" http://127.0.0.1:8085/api/v1/host/command \
-     -d '{"command":"p4e_pair_approve","args":["a1b2c3d4e5f6"]}'
-   ```
-4. El jugador vuelve a conectar y entra.
+3. El jugador vuelve a conectar y entra.
 
-`p4e_pair_list` muestra dispositivos autorizados, invitaciones vivas, solicitudes pendientes y
-los últimos intentos bloqueados. `p4e_pair_revoke <usuario|huella|id>` revoca un dispositivo y
+`p4e_pair_list` muestra dispositivos ECDSA autorizados, observaciones recientes (15 min) y
+los últimos intentos bloqueados. `p4e_pair_revoke <huella_alias_discord_o_id>` revoca un dispositivo y
 expulsa a sus jugadores conectados.
 
 ---

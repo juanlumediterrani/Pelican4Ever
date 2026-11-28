@@ -20,7 +20,8 @@ namespace Pelican4Ever.Core.Security
             string alias,
             long boundPlayerId = 0,
             string? ip = null,
-            DateTimeOffset? nowUtc = null)
+            DateTimeOffset? nowUtc = null,
+            string? discordUserId = null)
         {
             if (state == null)
                 throw new ArgumentNullException(nameof(state));
@@ -52,6 +53,8 @@ namespace Pelican4Ever.Core.Security
 
             state.AuthorizedDevices ??= new System.Collections.Generic.Dictionary<string, AuthorizedDevice>(StringComparer.OrdinalIgnoreCase);
 
+            string cleanDiscordUserId = string.IsNullOrWhiteSpace(discordUserId) ? string.Empty : discordUserId.Trim();
+
             if (!state.AuthorizedDevices.TryGetValue(fingerprint, out AuthorizedDevice? device) || device == null)
             {
                 device = new AuthorizedDevice
@@ -63,7 +66,8 @@ namespace Pelican4Ever.Core.Security
                     BoundPlayerId = boundPlayerId,
                     CreatedAtUtc = now,
                     LastSeenUtc = now,
-                    LastSeenIp = normIp
+                    LastSeenIp = normIp,
+                    DiscordUserId = cleanDiscordUserId
                 };
                 state.AuthorizedDevices[fingerprint] = device;
             }
@@ -76,12 +80,17 @@ namespace Pelican4Ever.Core.Security
                 device.LastSeenUtc = now;
                 if (!string.IsNullOrEmpty(normIp))
                     device.LastSeenIp = normIp;
+                if (!string.IsNullOrEmpty(cleanDiscordUserId))
+                    device.DiscordUserId = cleanDiscordUserId;
             }
 
             if (boundPlayerId > 0)
             {
                 PlayerRecord record = state.GetOrCreatePlayer(boundPlayerId, cleanAlias);
                 record.OwnerToken = fingerprint;
+                record.DiscordAlias = device.Alias;
+                if (!string.IsNullOrWhiteSpace(device.DiscordUserId))
+                    record.DiscordUserId = device.DiscordUserId;
             }
 
             return device;

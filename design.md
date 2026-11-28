@@ -11,7 +11,7 @@
 
 ## 1. Propósito, Alcance y Glosario Normativo
 
-**Pelican 4Ever** transforma **Stardew Valley 1.6.15+** (sobre **SMAPI 4.1+**) de un juego cooperativo de sesiones síncronas y jornadas de 14 minutos en un **mundo persistente en tiempo real (escala 1:1)** operado 24/7 para comunidades de **4 a 16 jugadores**.
+**Pelican 4Ever** transforma **Stardew Valley 1.6.15+** (sobre **SMAPI 4.1+** en PC/Linux; clientes **Android** probados en **Stardew Valley 1.6.15.3** con **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** de NRTnarathip, **solo modo cliente**) de un juego cooperativo de sesiones síncronas y jornadas de 14 minutos en un **mundo persistente en tiempo real (escala 1:1)** operado 24/7 para comunidades de **4 a 16 jugadores**.
 
 ### 1.1 Concepto Nuclear y Escala
 
@@ -22,6 +22,7 @@
 ### 1.2 Fuera de Alcance
 
 * Clientes vanilla sin SMAPI ni modpack requerido (`RequiredClientMods`).
+* Ejecución en modo anfitrión/servidor desde Android (Android está soportado únicamente en **modo cliente**, ver [guía de cliente Android](docs/despliegue/cliente-android.md)).
 * Anti-cheat criptográfico contra modificación arbitraria de la DLL local del cliente más allá de la validación de modpack, firma de dispositivo e invariantes autoritativos en el Host.
 * Almacenamiento de secretos del servidor o tokens de Discord/API en la configuración de los clientes.
 * Restauración en caliente de partidas sin detener el proceso del juego (siempre se ejecuta fuera de línea vía `Putre` / `saves.restore`, [ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md)).

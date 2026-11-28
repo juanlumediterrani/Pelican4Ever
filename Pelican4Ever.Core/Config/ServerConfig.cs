@@ -190,15 +190,10 @@ namespace Pelican4Ever.Core.Config
         public bool RequireClientMod { get; set; } = true;
 
         /// <summary>
-        /// Si es true (por defecto), solo pueden acceder los dispositivos emparejados en la lista blanca o las conexiones
-        /// cuya IP tenga una invitación activa (<c>p4e_pair_allow &lt;usuario&gt; &lt;ip&gt;</c>) pendiente de introducir el código de pairing.
+        /// Si es true (por defecto), solo pueden acceder los dispositivos cuya clave pública ECDSA P-256
+        /// (<c>P4E\x02</c>) esté autorizada en la lista blanca (<c>AuthorizedDevices</c>).
         /// </summary>
         public bool RequirePairingWhitelist { get; set; } = true;
-
-        /// <summary>
-        /// Horas de validez de un código de emparejamiento asíncrono desde que se genera (por defecto 72h = 3 días).
-        /// </summary>
-        public int PairingInviteTtlHours { get; set; } = 72;
 
         /// <summary>
         /// Si es true, impide a los jugadores que no sean el anfitrión usar herramientas de trabajo, colocar objetos/bombas
@@ -515,8 +510,6 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(MinimumSmapiVersion)} debe tener formato de versión semántica (ej. '4.1.0'). Valor: '{MinimumSmapiVersion}'.");
             if (!AllowUnverifiedGameVersion && (VerifiedGameVersions == null || !VerifiedGameVersions.Exists(v => !string.IsNullOrWhiteSpace(v))))
                 errors.Add($"{nameof(VerifiedGameVersions)} debe contener al menos una versión verificada salvo que {nameof(AllowUnverifiedGameVersion)} sea true.");
-            if (PairingInviteTtlHours is < 1 or > 720)
-                errors.Add($"{nameof(PairingInviteTtlHours)} debe estar entre 1 y 720 horas. Valor: {PairingInviteTtlHours}.");
             foreach (string id in RequiredClientMods ?? new List<string>())
             {
                 if (!Pelican4Ever.Core.Networking.ClientModRequirements.IsValidUniqueId(id))

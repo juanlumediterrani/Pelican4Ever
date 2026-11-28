@@ -2,7 +2,7 @@
 
 🌐 **Languages:** English | [Español](README.es.md)
 
-A mod for **Stardew Valley 1.6.15** (SMAPI 4.1+) that transforms cooperative multiplayer into a **persistent, real-time world (1:1 scale)** tailored for 24/7 dedicated servers supporting **up to 16 players**.
+A mod for **Stardew Valley 1.6.15** (SMAPI 4.1+; **Android** clients on **Stardew Valley 1.6.15.3** tested on **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** by NRTnarathip, **client mode only**) that transforms cooperative multiplayer into a **persistent, real-time world (1:1 scale)** tailored for 24/7 dedicated servers supporting **up to 16 players**.
 
 Features customizable private residences accessible via the Central Plaza and a deterministic bridge network, 8 authentic farm types with canonical miniature annexes (40×32), a persistent community economy, asynchronous rest without forced collapses, DevOps remote administration via REST API, and native autonomous agent support.
 
@@ -72,6 +72,7 @@ For complete step-by-step instructions, see the [Preview Server Guide](docs/serv
 * [Agent Brain Entrypoint (`AGENTS.md`)](AGENTS.md) — Routing index, forbidden legacy paths, and write-back rules (Spanish canonical source)
 * [Preview Server Guide](docs/servidor-preview.en.md) — [中文](docs/servidor-preview.zh-CN.md) · [ES](docs/servidor-preview.md)
 * [Client Guide](docs/despliegue/cliente.en.md) — [中文](docs/despliegue/cliente.zh-CN.md) · [ES](docs/despliegue/cliente.md)
+* [Android Client Guide (client mode only)](docs/despliegue/cliente-android.en.md) — [中文](docs/despliegue/cliente-android.zh-CN.md) · [ES](docs/despliegue/cliente-android.md)
 * [Host on a VPS](docs/despliegue/host-vps.en.md) — [中文](docs/despliegue/host-vps.zh-CN.md) · [ES](docs/despliegue/host-vps.md)
 * [Host on your own machine](docs/despliegue/host-local.en.md) — [中文](docs/despliegue/host-local.zh-CN.md) · [ES](docs/despliegue/host-local.md)
 * [Documentation index (`docs/README.md`)](docs/README.md)

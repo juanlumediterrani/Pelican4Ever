@@ -1,9 +1,9 @@
 # Client mode: joining a Pelican 4Ever server
 
-How to install the mod on your PC or Steam Deck and join a Pelican 4Ever server — the official
+How to install the mod on your device (PC, Steam Deck, or Android — client mode only) and join a Pelican 4Ever server — the official
 playtest server or one you host yourself.
 
-Related: [servidor-preview.en.md](../servidor-preview.en.md) (joining the official playtest
+Related: [cliente-android.en.md](cliente-android.en.md) (dedicated Android client-only guide) · [servidor-preview.en.md](../servidor-preview.en.md) (joining the official playtest
 server) · [host-local.md](host-local.en.md) · [host-vps.md](host-vps.en.md)
 
 ---
@@ -12,9 +12,9 @@ server) · [host-local.md](host-local.en.md) · [host-vps.md](host-vps.en.md)
 
 | Item | Version |
 | --- | --- |
-| Stardew Valley | 1.6.15 (Steam or GOG) |
-| SMAPI | 4.1 or newer (4.1.10+ recommended) |
-| Pelican 4Ever | 0.2.0 (same *major.minor* as the server) |
+| Stardew Valley | 1.6.15 on PC (Steam or GOG) · **1.6.15.3** on Android (client only) |
+| SMAPI | PC: 4.1 or newer (`4.1.10+` recommended) · Android (NRTnarathip, client only): **SMAPI v4.3.2.1** with **SMAPI Launcher v1.1.7** |
+| Pelican 4Ever | **0.5.4+** (current series `0.5.6`, same *major.minor* and `>= MinCompatibleClientVersion`; see [ADR-0012](../adr/0012-client-version-compatibility-and-branching.md)) |
 | Modpack | The same modpack and **the same versions** the server runs |
 
 Always launch the game through **SMAPI**, never through the plain game executable.
@@ -40,10 +40,11 @@ server kicks the client during the handshake and there is no way in.
 
 ## 3. Installation
 
-1. Copy the `Pelican4Ever` folder (unzipped from `Pelican4Ever 0.2.0.zip`) into `Mods/`:
+1. Copy the `Pelican4Ever` folder (unzipped from the `Pelican4Ever` release ZIP) into `Mods/`:
    - **Linux / Steam Deck:** `~/.steam/steam/steamapps/common/Stardew Valley/Mods/`
      (or `~/.local/share/Steam/steamapps/common/Stardew Valley/Mods/`)
    - **Windows:** `C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley\Mods\`
+   - **Android (client mode only):** `/sdcard/Android/data/abc.smapi.gameloader/files/Mods/` (see Android-specific steps and `SpaceCore` adjustment in [cliente-android.en.md](cliente-android.en.md))
 2. Install the rest of the modpack in the same `Mods/` folder (one folder per mod), at the exact
    versions the server runs.
 3. Verify that `.../Mods/Pelican4Ever/manifest.json` exists.

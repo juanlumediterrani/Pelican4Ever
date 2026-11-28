@@ -42,6 +42,7 @@ namespace Pelican4Ever.Core.Admin
         public const string ChatMessage = "chat.message";
         public const string PlayerBlacklisted = "player.blacklisted";
         public const string PlayerBlacklistRemoved = "player.blacklist.removed";
+        public const string PlayerProbationWatching = "player.probation.watching";
         public const string PlayerProbationGraduated = "player.probation.graduated";
         public const string VisitorDenied = "player.visitor.denied";
         public const string ChatAbuse = "player.chat.abuse";

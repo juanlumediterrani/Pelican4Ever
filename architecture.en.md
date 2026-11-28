@@ -3,6 +3,7 @@
 ## 1. Tech Stack and Topology
 
 * **Target platform:** Stardew Valley **1.6.15** (64-bit) on Linux (`x86_64`), run with **SMAPI 4.1+** (tested on SMAPI 4.5.2) and **Harmony 2.x** (`Lib.Harmony`).
+* **Android clients (client mode only):** Stardew Valley **1.6.15.3** (`arm64-v8a`) tested on NRTnarathip's fork (**SMAPI v4.3.2.1** with **SMAPI Launcher v1.1.7**), since `Pelican 4Ever 0.5.4+`, using `AndroidMenuCompat` (reflective access to `CarpenterMenu` and `PurchaseAnimalsMenu` to avoid broken IL references) and multiplayer unlock / title splash skip in `ModEntry` (see [Android guide](docs/despliegue/cliente-android.en.md)).
 * **Dedicated Server (Native 1.6 + Container):**
   * Stardew Valley 1.6.15 includes native automated host support (`Game1.HasDedicatedHost`, `Game1.IsDedicatedHost`, `Farmer.IsDedicatedPlayer` and the `StardewValley.Network.Dedicated.DedicatedServer` class enabled through `player.team.hasDedicatedHost.Value = true`).
   * The deployment relies on **JunimoServer** (or a Linux Docker container with `xvfb` + `noVNC`), combining the native `DedicatedServer` bot with the continuous-clock rules of `Pelican 4Ever` (preventing `DedicatedServer.Tick()` from pausing the world when `onlineIds.Count == 0`).

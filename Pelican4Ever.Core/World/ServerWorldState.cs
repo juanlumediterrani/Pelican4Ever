@@ -151,17 +151,8 @@ namespace Pelican4Ever.Core.World
         /// <summary>Dispositivos de clientes autorizados en la lista blanca por huella digital pública (TASK-1802).</summary>
         public Dictionary<string, Pelican4Ever.Core.Security.AuthorizedDevice> AuthorizedDevices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Solicitudes de alta de nuevos dispositivos pendientes de aprobación por el propietario (TASK-1803).</summary>
-        public Dictionary<string, Pelican4Ever.Core.Security.DeviceEnrollmentRequest> PendingEnrollments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>Dispositivos de clientes emparejados y autorizados en la lista blanca (clave: ClientToken).</summary>
+        /// <summary>Clientes emparejados legados (v1, conservados únicamente para migración pasiva).</summary>
         public Dictionary<string, AuthorizedClient> AuthorizedClients { get; set; } = new(StringComparer.Ordinal);
-
-        /// <summary>Invitaciones de emparejamiento pendientes (con IP autorizada, código de un solo uso y caducidad de 3 días).</summary>
-        public List<PairingInvite> PairingInvites { get; set; } = new();
-
-        /// <summary>Tickets abiertos por Putre en Discord para admisión por huella sin exponer IP (máximo 2 concurrentes).</summary>
-        public List<Pelican4Ever.Core.Security.PutreAdmissionTicket> PutreTickets { get; set; } = new();
 
         /// <summary>Lista negra permanente de dispositivos y cuentas de Discord; solo el propietario puede retirarla.</summary>
         public List<Pelican4Ever.Core.Security.BlacklistEntry> Blacklist { get; set; } = new();
@@ -553,21 +544,15 @@ namespace Pelican4Ever.Core.World
                 changed = true;
             }
 
-            if (PendingEnrollments == null)
-            {
-                PendingEnrollments = new Dictionary<string, Pelican4Ever.Core.Security.DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
-                changed = true;
-            }
-
             if (AuthorizedClients == null)
             {
                 AuthorizedClients = new Dictionary<string, AuthorizedClient>(StringComparer.Ordinal);
                 changed = true;
             }
 
-            if (PairingInvites == null)
+            if (Blacklist == null)
             {
-                PairingInvites = new List<PairingInvite>();
+                Blacklist = new List<Pelican4Ever.Core.Security.BlacklistEntry>();
                 changed = true;
             }
 

@@ -26,12 +26,15 @@ El acceso al servidor multijugador directo por IP de Stardew Valley 1.6.15/SMAPI
    - El cliente firma el desafío (`Contexto || SessionId || Timestamp || Nonce || HostEndpoint`) con su clave privada en formato IEEE P1363 (64 bytes) y lo adjunta en el mensaje de conexión inicial (`RemoteHailMessage`).
    - En `sendAvailableFarmhands`, el host valida la firma contra la clave pública autorizada y vincula la identidad a la instancia de `NetConnection` mediante un mapa débil (`ConditionalWeakTable`). Si la prueba es inválida, caducada o desconocida, la conexión se rechaza **antes** de enviar la lista de peones.
 
-3. **Aprobación asíncrona fuera de banda (Discord DM / Putre):**
-   - El alta de nuevos dispositivos no intercambia tokens ni contraseñas por el canal de juego. El propietario autoriza la huella digital concreta del dispositivo por mensaje directo con Putre.
+3. **Aprobación fuera de banda sin IP ni tickets previos (`#pelican-gate` / Yuki / propietario):**
+   - Se eliminan las invitaciones por IP (`PairingInvites`, `p4e_pair_allow`, `p4e_pair_reject`), los códigos de pairing in-game y la apertura previa de tickets (`PutreTickets`, `apply <alias>`).
+   - El cliente desconocido completa el saludo criptográfico `P4E\x02` en memoria (observación efímera de 15 minutos con su clave pública SPKI), recibe su huella corta de 12 caracteres y la pega en `#pelican-gate`.
+   - Yuki asocia automáticamente el `@usuario` de Discord como `Alias` + `DiscordUserId` tanto en `AuthorizedDevice` como en `PlayerRecord` (`DiscordAlias`, `DiscordUserId`), ejecutando `p4e_probation_admit` si la aprobación automática está activada (o alertando al propietario si está desactivada; también existe `p4e_pair_approve <huella> [alias_o_peon]` para alta directa por el propietario).
+   - La observación progresa en etapas `Observing` (15 min iniciales, máximo 2 huecos simultáneos) → `Watching` (2 h de vigilancia, libera de inmediato el hueco de admisión con `p4e_probation_watch`) → `Graduated` (24 h + 1 rollover limpio).
 
 4. **Retirada de credenciales en la red y almacenamiento:**
    - Se elimina la copia de tokens secretos a `farmer.userID.Value`. El campo `userID` solo contendrá identificadores públicos o permanecerá vacío para peones no reclamados.
-   - Se elimina la transmisión de secretos y códigos por mensajes de mod (`ModMessages.PairingSubmit`).
+   - Se elimina la transmisión de secretos y códigos por mensajes de mod (`ModMessages.PairingSubmit`) y el token legado `client_token.json` en el cliente.
 
 5. **Límites explícitos:**
    - La autenticación garantiza la identidad del dispositivo y el acceso exclusivo a su ranura de peón hasta entrar a la partida. El cifrado del tráfico UDP durante la partida queda fuera de alcance.

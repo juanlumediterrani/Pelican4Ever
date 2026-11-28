@@ -20,13 +20,14 @@ namespace Pelican4Ever.Core.Security
         Blacklisted
     }
 
-    /// <summary>Etapa de observación para nuevos invitados admitidos por Putre.</summary>
+    /// <summary>Etapa de observación para nuevos invitados admitidos en #pelican-gate.</summary>
     public enum ProbationStage
     {
         None = 0,
         Observing = 1,
         Graduated = 2,
-        Blacklisted = 3
+        Blacklisted = 3,
+        Watching = 4
     }
 
     /// <summary>
@@ -64,10 +65,10 @@ namespace Pelican4Ever.Core.Security
         /// <summary>Última dirección IP conocida desde la que conectó (puramente informativo, no se usa como credencial).</summary>
         public string LastSeenIp { get; set; } = string.Empty;
 
-        /// <summary>Tutor o sistema que concedió el acceso (p. ej. "putre" u "owner").</summary>
+        /// <summary>Tutor o sistema que concedió el acceso (p. ej. "yuki", "putre" u "owner").</summary>
         public string InvitedBy { get; set; } = string.Empty;
 
-        /// <summary>ID numérico de Discord asociado al alta si entró por Putre.</summary>
+        /// <summary>ID numérico de Discord asociado al alta si entró por #pelican-gate.</summary>
         public string DiscordUserId { get; set; } = string.Empty;
 
         /// <summary>Estado del período de observación conductual.</summary>

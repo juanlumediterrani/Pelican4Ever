@@ -7,7 +7,8 @@ day rolls over on its own at 02:00, and the world keeps running when you disconn
 > **The preview server requires the full modpack, at the exact versions.** It is not an "open"
 > server: if a mod is missing or the version does not match, you are kicked on join.
 
-Related: [despliegue/cliente.en.md](despliegue/cliente.en.md) (full client guide)
+Related: [despliegue/cliente.en.md](despliegue/cliente.en.md) (full client guide) ·
+[despliegue/cliente-android.en.md](despliegue/cliente-android.en.md) (Android guide, client mode only)
 
 ---
 
@@ -15,10 +16,10 @@ Related: [despliegue/cliente.en.md](despliegue/cliente.en.md) (full client guide
 
 | Item | Version |
 | --- | --- |
-| Stardew Valley | 1.6.15 |
-| SMAPI | 4.1 or newer |
-| Pelican 4Ever | 0.2.0 |
-| Modpack | **Exact** versions (table below) |
+| Stardew Valley | 1.6.15 (PC) · **1.6.15.3** (Android, client only) |
+| SMAPI | PC: 4.1 or newer · Android (NRTnarathip, client only): **SMAPI v4.3.2.1** with **SMAPI Launcher v1.1.7** |
+| Pelican 4Ever | **0.5.4+** (current series `0.5.6`, minimum compatible version in [ADR-0012](adr/0012-client-version-compatibility-and-branching.md)) |
+| Modpack | **Exact** versions (table below; on Android see the `SpaceCore` note in [despliegue/cliente-android.en.md](despliegue/cliente-android.en.md)) |
 | Device approval | Yes, you must pair first |
 
 ### Modpack required by the server

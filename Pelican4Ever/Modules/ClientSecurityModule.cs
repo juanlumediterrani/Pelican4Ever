@@ -29,7 +29,7 @@ using StardewValley.SaveSerialization;
 namespace Pelican4Ever.Modules
 {
     /// <summary>
-    /// Módulo de seguridad, lista blanca por IP + código de emparejamiento (pairing) y protección contra usurpación de personajes.
+    /// Módulo de seguridad, emparejamiento asimétrico ECDSA P-256 (<c>P4E\x02</c>) y protección contra usurpación de personajes.
     /// </summary>
     public sealed class ClientSecurityModule : IModule
     {
@@ -43,30 +43,11 @@ namespace Pelican4Ever.Modules
         }
         private static readonly ConditionalWeakTable<NetConnection, VerifiedConnection> verifiedConnections = new();
 
-        private sealed class PendingPairingSession
-        {
-            public long PlayerId { get; init; }
-            public string ClientToken { get; set; } = string.Empty;
-            public string RemoteIp { get; set; } = string.Empty;
-            public DateTimeOffset StartedAtUtc { get; init; }
-            public int RemainingAttempts { get; set; } = ClientPairingLogic.MaxPairingAttempts;
-            public DateTimeOffset LastChallengeSentUtc { get; set; } = DateTimeOffset.MinValue;
-        }
-
         private static ModContext? context;
-        private static readonly Dictionary<long, PendingPairingSession> pendingPairingSessions = new();
         private static readonly Dictionary<long, string> playerRemoteIps = new();
         private static readonly List<RecentConnectionAttempt> recentConnectionAttempts = new();
         private static readonly Dictionary<string, DateTimeOffset> lastBlockedLogByIp = new(StringComparer.OrdinalIgnoreCase);
         private static readonly List<UnpairedHandshakeObservation> recentUnpairedObservations = new();
-
-        // Estado en el cliente cuando el servidor exige introducir el código de pairing al entrar por primera vez
-        private static bool localClientAwaitingPairing;
-        private static string localPairingPrompt = "security.pairing_code_prompt";
-        private static int localPairingReopenDelayTicks;
-
-        /// <summary>True en el cliente local mientras tiene pendiente introducir el código de emparejamiento.</summary>
-        public static bool IsLocalClientAwaitingPairing => !Context.IsMainPlayer && localClientAwaitingPairing;
 
         public string Name => "ClientSecurity";
 
@@ -124,24 +105,19 @@ namespace Pelican4Ever.Modules
             ctx.Helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
             ctx.Helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
             ctx.Helper.Events.Specialized.UnvalidatedUpdateTicked += OnUnvalidatedUpdateTicked;
-            ctx.Helper.Events.Multiplayer.PeerConnected += OnPeerConnected;
             ctx.Helper.Events.Multiplayer.PeerDisconnected += OnPeerDisconnected;
-            ctx.Helper.Events.Multiplayer.ModMessageReceived += OnModMessageReceived;
 
             // Comandos de consola de administración en el host
-            ctx.AddCommand("p4e_claim_list", "Lista los peones registrados y su estado de posesión/token.", OnConsoleClaimList);
+            ctx.AddCommand("p4e_claim_list", "Lista los peones registrados y su estado de posesión/huella/Discord.", OnConsoleClaimList);
             ctx.AddCommand("p4e_claim_reset", "Libera la posesión de un peón para que pueda ser reclamado de nuevo: p4e_claim_reset <nombre_o_id>", OnConsoleClaimReset);
-            ctx.AddCommand("p4e_pair_list", "Lista los dispositivos emparejados, invitaciones activas (3 días) e intentos recientes bloqueados.", OnConsolePairList);
-            ctx.AddCommand("p4e_pair_allow", "Prepara un alta por IP y genera un código de pairing válido 3 días: p4e_pair_allow <usuario> <ip>", OnConsolePairAllow);
-            ctx.AddCommand("p4e_pair_approve", "Aprueba una solicitud de alta pendiente de un dispositivo: p4e_pair_approve <huella_o_alias> [peon_id]", OnConsolePairApprove);
+            ctx.AddCommand("p4e_pair_list", "Lista los dispositivos ECDSA autorizados y conexiones recientes bloqueadas.", OnConsolePairList);
+            ctx.AddCommand("p4e_pair_approve", "Aprueba manualmente un dispositivo observado por su huella: p4e_pair_approve <huella> [alias_o_peon]", OnConsolePairApprove);
             ctx.AddCommand("p4e_migrate_player", "Migra explícitamente un peón existente al nuevo dispositivo con respaldo verificable: p4e_migrate_player <huella_o_alias> <peon_o_nombre>", OnConsoleMigratePlayer);
-            ctx.AddCommand("p4e_pair_reject", "Rechaza o cancela una solicitud de alta pendiente: p4e_pair_reject <huella_o_alias>", OnConsolePairReject);
-            ctx.AddCommand("p4e_pair_revoke", "Revoca una invitación pendiente o un dispositivo emparejado: p4e_pair_revoke <usuario_o_ip_o_id>", OnConsolePairRevoke);
-            ctx.AddCommand("p4e_probation_status", "Lista solicitudes Putre, dispositivos en observación (máx. 2 cupos) y lista negra.", OnConsoleProbationStatus);
-            ctx.AddCommand("p4e_probation_ticket", "Abre un ticket de admisión Putre temporal (30 min): p4e_probation_ticket <discord_id> <alias>", OnConsoleProbationTicket);
-            ctx.AddCommand("p4e_probation_approve", "Aprueba una huella observada para un ticket Putre: p4e_probation_approve <discord_id> <huella>", OnConsoleProbationApprove);
-            ctx.AddCommand("p4e_probation_graduate", "Gradúa un dispositivo en observación y libera el cupo de Putre: p4e_probation_graduate <huella_o_alias_o_discord>", OnConsoleProbationGraduate);
-            ctx.AddCommand("p4e_probation_cancel", "Cancela un ticket Putre pendiente y libera el cupo: p4e_probation_cancel <discord_id_o_alias>", OnConsoleProbationCancel);
+            ctx.AddCommand("p4e_pair_revoke", "Revoca un dispositivo emparejado o desvincula un jugador: p4e_pair_revoke <huella_alias_discord_o_id>", OnConsolePairRevoke);
+            ctx.AddCommand("p4e_probation_status", "Lista cupos de admisión (2 máx. en observación inicial), dispositivos en observación/vigilancia y lista negra.", OnConsoleProbationStatus);
+            ctx.AddCommand("p4e_probation_admit", "Admite un dispositivo observado en #pelican-gate (15m iniciales): p4e_probation_admit <discord_id> <alias> <huella>", OnConsoleProbationAdmit);
+            ctx.AddCommand("p4e_probation_watch", "Pasa un dispositivo de observación inicial (15m) a vigilancia (2h), liberando hueco: p4e_probation_watch <objetivo>", OnConsoleProbationWatch);
+            ctx.AddCommand("p4e_probation_graduate", "Gradúa un dispositivo tras observación/vigilancia: p4e_probation_graduate <huella_o_alias_o_discord>", OnConsoleProbationGraduate);
             ctx.AddCommand("p4e_probation_blacklist", "Añade permanentemente a lista negra, revoca acceso y expulsa: p4e_probation_blacklist <objetivo> <motivo...>", OnConsoleProbationBlacklist);
             ctx.AddCommand("p4e_blacklist_remove", "Retira una entrada de la lista negra (solo propietario): p4e_blacklist_remove <huella_o_alias_o_discord>", OnConsoleBlacklistRemove);
 
@@ -151,7 +127,6 @@ namespace Pelican4Ever.Modules
         private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
         {
             serverChallenges.Clear();
-            pendingPairingSessions.Clear();
             playerRemoteIps.Clear();
             recentUnpairedObservations.Clear();
             queuedCallbacks.Clear();
@@ -160,19 +135,13 @@ namespace Pelican4Ever.Modules
             pendingPlayerDisconnectClassifications.Clear();
             pendingUnclaimedOffers.Clear();
             Admission.ClearAll();
-            localClientAwaitingPairing = false;
-            localPairingReopenDelayTicks = 0;
         }
 
         private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
         {
-            localClientAwaitingPairing = false;
-            localPairingReopenDelayTicks = 0;
-
             if (!Context.IsMainPlayer || context == null)
                 return;
 
-            pendingPairingSessions.Clear();
             playerRemoteIps.Clear();
             recentUnpairedObservations.Clear();
             queuedCallbacks.Clear();
@@ -187,8 +156,6 @@ namespace Pelican4Ever.Modules
                 context.Config.ReconnectGraceMinutes);
 
             LoadAndMergePairingSidecar();
-            ClientPairingLogic.EnsureExistingClaimsAuthorized(context.WorldState, DateTimeOffset.UtcNow);
-            ClientPairingLogic.PurgeExpiredInvites(context.WorldState, DateTimeOffset.UtcNow);
             SyncServerTokensFromWorldState();
             SavePairingSidecar();
         }
@@ -233,47 +200,12 @@ namespace Pelican4Ever.Modules
             }
         }
 
-        /// <summary>Indica si un peón conectado en el host tiene aún pendiente completar el código de emparejamiento.</summary>
-        public static bool IsPlayerPendingPairing(long playerId)
-        {
-            if (context == null || !Context.IsMainPlayer || !context.Config.RequirePairingWhitelist)
-                return false;
-
-            if (pendingPairingSessions.ContainsKey(playerId))
-                return true;
-
-            if (context.WorldState.Players.TryGetValue(playerId, out PlayerRecord? rec) && !string.IsNullOrWhiteSpace(rec.OwnerToken))
-            {
-                return !ClientPairingLogic.IsClientTokenAuthorized(context.WorldState, rec.OwnerToken, out _);
-            }
-
-            return false;
-        }
-
-        private void OnPeerConnected(object? sender, PeerConnectedEventArgs e)
-        {
-            if (!Context.IsMainPlayer || context == null || e.Peer.IsHost)
-                return;
-
-            if (pendingPairingSessions.ContainsKey(e.Peer.PlayerID))
-            {
-                SendPairingChallengeToPlayer(e.Peer.PlayerID);
-            }
-        }
-
         private void OnPeerDisconnected(object? sender, PeerDisconnectedEventArgs e)
         {
             if (!Context.IsMainPlayer || context == null || e.Peer.IsHost)
                 return;
 
-            long playerId = e.Peer.PlayerID;
-            playerRemoteIps.Remove(playerId);
-
-            if (pendingPairingSessions.Remove(playerId))
-            {
-                CleanupUnpairedFarmhand(playerId);
-                context.Monitor.Log($"[ClientSecurity] El jugador {playerId} se desconectó sin completar el emparejamiento; ranura liberada.", LogLevel.Info);
-            }
+            playerRemoteIps.Remove(e.Peer.PlayerID);
         }
 
         private void OnUnvalidatedUpdateTicked(object? sender, UnvalidatedUpdateTickedEventArgs e)
@@ -304,45 +236,6 @@ namespace Pelican4Ever.Modules
             if (context == null || !Context.IsWorldReady)
                 return;
 
-            // Cliente: mantener abierto el diálogo de código de pairing mientras esté pendiente
-            if (!Context.IsMainPlayer && localClientAwaitingPairing)
-            {
-                if (localPairingReopenDelayTicks > 0)
-                {
-                    localPairingReopenDelayTicks--;
-                    return;
-                }
-
-                if (!Game1.eventUp && Game1.activeClickableMenu is not NamingMenu)
-                {
-                    OpenPairingDialogOnClient(localPairingPrompt);
-                }
-                return;
-            }
-
-            // Host: supervisar sesiones de emparejamiento pendientes (reenviar reto y aplicar timeout de 5 min)
-            if (Context.IsMainPlayer && pendingPairingSessions.Count > 0 && e.IsMultipleOf(60))
-            {
-                DateTimeOffset now = DateTimeOffset.UtcNow;
-                foreach (var session in pendingPairingSessions.Values.ToList())
-                {
-                    if ((now - session.StartedAtUtc).TotalMinutes >= ClientPairingLogic.PairingSessionTimeoutMinutes)
-                    {
-                        pendingPairingSessions.Remove(session.PlayerId);
-                        CleanupUnpairedFarmhand(session.PlayerId);
-                        context.Monitor.Log($"[ClientSecurity] Tiempo de emparejamiento agotado para el jugador {session.PlayerId} ({session.RemoteIp}); expulsando.", LogLevel.Warn);
-                        Game1.server?.kick(session.PlayerId);
-                        continue;
-                    }
-
-                    if ((now - session.LastChallengeSentUtc).TotalSeconds >= 4
-                        && Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == session.PlayerId))
-                    {
-                        SendPairingChallengeToPlayer(session.PlayerId);
-                    }
-                }
-            }
-
             // Host: supervisar cola de admisión y reservas de reconexión cada ~1 segundo (TASK-2402)
             if (Context.IsMainPlayer && e.IsMultipleOf(60))
             {
@@ -363,275 +256,6 @@ namespace Pelican4Ever.Modules
                 {
                     ProcessPromotedAndNotifyQueue(promoted);
                 }
-            }
-        }
-
-        public static void SendPairingChallengeToPlayer(long playerId)
-        {
-            if (context == null || !Context.IsMainPlayer)
-                return;
-
-            if (!pendingPairingSessions.TryGetValue(playerId, out PendingPairingSession? session))
-                return;
-
-            session.LastChallengeSentUtc = DateTimeOffset.UtcNow;
-            var invite = ClientPairingLogic.FindActiveInviteForIp(context.WorldState, session.RemoteIp, DateTimeOffset.UtcNow);
-            var payload = new PairingChallengePayload
-            {
-                Alias = invite?.Alias ?? string.Empty,
-                RemainingAttempts = session.RemainingAttempts,
-                PromptMessage = string.IsNullOrWhiteSpace(invite?.Alias)
-                    ? "security.pairing_code_prompt"
-                    : invite.Alias
-            };
-
-            context.Helper.Multiplayer.SendMessage(
-                payload,
-                ModMessages.PairingChallenge,
-                new[] { context.Manifest.UniqueID },
-                new[] { playerId }
-            );
-        }
-
-        private static void OpenPairingDialogOnClient(string title)
-        {
-            if (Context.IsMainPlayer || context == null)
-                return;
-
-            Game1.activeClickableMenu = new NamingMenu(
-                b: code =>
-                {
-                    string clean = (code ?? string.Empty).Trim().ToUpperInvariant();
-                    if (string.IsNullOrEmpty(clean))
-                        return;
-
-                    localPairingReopenDelayTicks = 90; // esperar respuesta del host (~1.5s) antes de reabrir
-                    Game1.exitActiveMenu();
-                    Game1.addHUDMessage(new HUDMessage(I18n.Get("security.verifying_code"), HUDMessage.newQuest_type));
-
-                    context.Helper.Multiplayer.SendMessage(
-                        new PairingSubmitPayload
-                        {
-                            Code = clean,
-                            ClientToken = ClientIdentity.CurrentToken
-                        },
-                        ModMessages.PairingSubmit,
-                        new[] { context.Manifest.UniqueID },
-                        Game1.MasterPlayer != null ? new[] { Game1.MasterPlayer.UniqueMultiplayerID } : null
-                    );
-                },
-                title: I18n.Get(title),
-                defaultName: string.Empty)
-            {
-                minLength = 1
-            };
-        }
-
-        private void OnModMessageReceived(object? sender, ModMessageReceivedEventArgs e)
-        {
-            if (context == null || e.FromModID != context.Manifest.UniqueID)
-                return;
-
-            if (!Context.IsMainPlayer && e.Type == ModMessages.PairingChallenge)
-            {
-                var payload = e.ReadAs<PairingChallengePayload>();
-                if (payload != null)
-                {
-                    localClientAwaitingPairing = true;
-                    localPairingPrompt = string.IsNullOrWhiteSpace(payload.Alias)
-                        ? I18n.Get("security.pairing_code_prompt")
-                        : I18n.Get("security.pairing_code_prompt_alias", new { alias = payload.Alias });
-                    if (Context.IsWorldReady && !Game1.eventUp && Game1.activeClickableMenu is not NamingMenu)
-                    {
-                        OpenPairingDialogOnClient(localPairingPrompt);
-                    }
-                }
-            }
-            else if (!Context.IsMainPlayer && e.Type == ModMessages.PairingResult)
-            {
-                var payload = e.ReadAs<PairingResultPayload>();
-                if (payload == null)
-                    return;
-
-                if (payload.Ok)
-                {
-                    localClientAwaitingPairing = false;
-                    localPairingReopenDelayTicks = 0;
-                    if (Game1.activeClickableMenu is NamingMenu)
-                        Game1.exitActiveMenu();
-                    Game1.playSound("reward");
-                    Game1.addHUDMessage(new HUDMessage(I18n.Get(payload.Message), HUDMessage.achievement_type));
-                }
-                else
-                {
-                    Game1.playSound("cancel");
-                    Game1.addHUDMessage(new HUDMessage(I18n.Get(payload.Message), HUDMessage.error_type));
-                    if (payload.RemainingAttempts > 0)
-                    {
-                        localClientAwaitingPairing = true;
-                        localPairingPrompt = I18n.Get(payload.Message);
-                        localPairingReopenDelayTicks = 0;
-                        if (Context.IsWorldReady && !Game1.eventUp)
-                            OpenPairingDialogOnClient(localPairingPrompt);
-                    }
-                }
-            }
-            else if (Context.IsMainPlayer && e.Type == ModMessages.PairingSubmit)
-            {
-                var payload = e.ReadAs<PairingSubmitPayload>();
-                if (payload != null)
-                {
-                    HandlePairingSubmitOnHost(e.FromPlayerID, payload);
-                }
-            }
-        }
-
-        private static void HandlePairingSubmitOnHost(long playerId, PairingSubmitPayload payload)
-        {
-            if (context == null || !Context.IsMainPlayer)
-                return;
-
-            pendingPairingSessions.TryGetValue(playerId, out PendingPairingSession? session);
-            string remoteIp = session?.RemoteIp ?? ResolveRemoteIpByPlayerId(playerId);
-            string clientToken = !string.IsNullOrWhiteSpace(payload.ClientToken)
-                ? payload.ClientToken.Trim()
-                : (session?.ClientToken ?? string.Empty);
-            string playerName = Game1.GetPlayer(playerId)?.Name ?? string.Empty;
-
-            var result = ClientPairingLogic.TryRedeemInvite(
-                context.WorldState,
-                playerId,
-                playerName,
-                clientToken,
-                remoteIp,
-                payload.Code,
-                DateTimeOffset.UtcNow,
-                out AuthorizedClient? authorized,
-                out string message);
-
-            int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
-            int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
-
-            if (result == PairingRedeemResult.Success && authorized != null)
-            {
-                pendingPairingSessions.Remove(playerId);
-
-                if (Game1.netWorldState?.Value?.farmhandData != null
-                    && Game1.netWorldState.Value.farmhandData.TryGetValue(playerId, out Farmer? serverFarmer)
-                    && serverFarmer != null)
-                {
-                    serverFarmer.userID.Value = authorized.ClientToken;
-                }
-
-                SavePairingSidecar();
-                PersistenceModule.FlushToSaveData(context, "ClientPaired");
-
-                string logMsg = $"[ClientSecurity] Jugador {playerId} ('{playerName}') completó el emparejamiento como '{authorized.Alias}' desde IP {authorized.PairedIp}.";
-                context.Monitor.Log(logMsg, LogLevel.Info);
-                AdminApiModule.EventLog.Append(
-                    HostEventTypes.PlayerPaired,
-                    today,
-                    time,
-                    $"Jugador '{playerName}' emparejado como '{authorized.Alias}' ({authorized.PairedIp}).",
-                    new Dictionary<string, object?>
-                    {
-                        ["playerId"] = playerId,
-                        ["playerName"] = playerName,
-                        ["alias"] = authorized.Alias,
-                        ["ip"] = authorized.PairedIp
-                    });
-
-                context.Helper.Multiplayer.SendMessage(
-                    new PairingResultPayload
-                    {
-                        Ok = true,
-                        RemainingAttempts = ClientPairingLogic.MaxPairingAttempts,
-                        Message = message
-                    },
-                    ModMessages.PairingResult,
-                    new[] { context.Manifest.UniqueID },
-                    new[] { playerId }
-                );
-
-                FarmSlotModule.SendDoorsSyncToPlayer(playerId);
-                return;
-            }
-
-            int remaining = (session != null ? --session.RemainingAttempts : 0);
-            if (remaining > 0)
-            {
-                context.Monitor.Log($"[ClientSecurity] Código de pairing incorrecto de {playerId} ({remoteIp}). Intentos restantes: {remaining}.", LogLevel.Warn);
-                context.Helper.Multiplayer.SendMessage(
-                    new PairingResultPayload
-                    {
-                        Ok = false,
-                        RemainingAttempts = remaining,
-                        Message = I18n.Get("security.pairing_incorrect_remaining", new { message = I18n.Get(message), remaining })
-                    },
-                    ModMessages.PairingResult,
-                    new[] { context.Manifest.UniqueID },
-                    new[] { playerId }
-                );
-            }
-            else
-            {
-                pendingPairingSessions.Remove(playerId);
-                CleanupUnpairedFarmhand(playerId);
-                context.Monitor.Log($"[ClientSecurity] Jugador {playerId} ({remoteIp}) agotó sus intentos de emparejamiento; expulsando.", LogLevel.Warn);
-                AdminApiModule.EventLog.Append(
-                    HostEventTypes.PlayerRejected,
-                    today,
-                    time,
-                    $"Jugador {playerId} ({remoteIp}) expulsado: código de pairing inválido.",
-                    new Dictionary<string, object?> { ["playerId"] = playerId, ["ip"] = remoteIp, ["reason"] = "código de pairing inválido" });
-
-                context.Helper.Multiplayer.SendMessage(
-                    new PairingResultPayload
-                    {
-                        Ok = false,
-                        RemainingAttempts = 0,
-                        Message = "security.pairing_exhausted"
-                    },
-                    ModMessages.PairingResult,
-                    new[] { context.Manifest.UniqueID },
-                    new[] { playerId }
-                );
-
-                var gameLoop = context.Helper.Events.GameLoop;
-                gameLoop.UpdateTicked += KickNextTick;
-                void KickNextTick(object? s, UpdateTickedEventArgs args)
-                {
-                    gameLoop.UpdateTicked -= KickNextTick;
-                    Game1.server?.kick(playerId);
-                }
-            }
-        }
-
-        private static void CleanupUnpairedFarmhand(long playerId)
-        {
-            if (context == null || !Context.IsMainPlayer)
-                return;
-
-            if (context.WorldState.Players.TryGetValue(playerId, out PlayerRecord? rec))
-            {
-                if (!ClientPairingLogic.IsClientTokenAuthorized(context.WorldState, rec.OwnerToken, out _))
-                {
-                    PlayerAuthLogic.ResetClaim(rec);
-                    if (string.IsNullOrEmpty(rec.FarmSlotId) && context.WorldState.FindResidenceOf(playerId) == null)
-                    {
-                        context.WorldState.Players.Remove(playerId);
-                    }
-                }
-            }
-
-            if (Game1.netWorldState?.Value?.farmhandData != null
-                && Game1.netWorldState.Value.farmhandData.TryGetValue(playerId, out Farmer? f)
-                && f != null
-                && context.WorldState.FindResidenceOf(playerId) == null)
-            {
-                f.userID.Value = string.Empty;
-                f.Name = string.Empty;
-                f.isCustomized.Value = false;
             }
         }
 
@@ -668,9 +292,19 @@ namespace Pelican4Ever.Modules
             foreach (var p in players)
             {
                 bool isClaimed = PlayerAuthLogic.IsClaimed(p);
+                AuthorizedDevice? dev = null;
+                if (!string.IsNullOrWhiteSpace(p.OwnerToken))
+                    context.WorldState.AuthorizedDevices?.TryGetValue(p.OwnerToken, out dev);
+                dev ??= context.WorldState.AuthorizedDevices?.Values.FirstOrDefault(d => d != null && d.BoundPlayerId == p.UniqueMultiplayerID);
+                string dcAlias = !string.IsNullOrWhiteSpace(p.DiscordAlias) ? p.DiscordAlias : (dev?.Alias ?? string.Empty);
+                string dcId = !string.IsNullOrWhiteSpace(p.DiscordUserId) ? p.DiscordUserId : (dev?.DiscordUserId ?? string.Empty);
+                string dcInfo = string.IsNullOrWhiteSpace(dcAlias)
+                    ? (string.IsNullOrWhiteSpace(dcId) ? string.Empty : $", Discord: {dcId}")
+                    : (string.IsNullOrWhiteSpace(dcId) ? $", Discord: @{dcAlias}" : $", Discord: @{dcAlias} ({dcId})");
+
                 string claimText = isClaimed
-                    ? $"Reclamado [Dispositivo: {PlayerAuthLogic.MaskToken(p.OwnerToken)}]"
-                    : "Libre / Sin reclamar";
+                    ? $"Reclamado [Dispositivo: {PlayerAuthLogic.MaskToken(p.OwnerToken)}{dcInfo}]"
+                    : $"Libre / Sin reclamar{dcInfo}";
 
                 context.Monitor.Log($"  [{p.UniqueMultiplayerID}] {p.PlayerName} (Granja: {p.FarmSlotId ?? "ninguna"}): {claimText}", LogLevel.Info);
             }
@@ -743,32 +377,32 @@ namespace Pelican4Ever.Modules
             }
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ClientPairingLogic.PurgeExpiredInvites(context.WorldState, now);
-            ClientPairingLogic.EnsureExistingClaimsAuthorized(context.WorldState, now);
 
             string mode = context.Config.RequirePairingWhitelist ? "ACTIVA" : "DESACTIVADA";
-            context.Monitor.Log($"=== Lista Blanca y Emparejamiento ({mode}, validez invitaciones: {context.Config.PairingInviteTtlHours}h) ===", LogLevel.Info);
+            context.Monitor.Log($"=== Lista Blanca y Emparejamiento ECDSA ({mode}) ===", LogLevel.Info);
 
             var devices = context.WorldState.AuthorizedDevices.Values.OrderBy(d => d.Alias, StringComparer.OrdinalIgnoreCase).ToList();
-            if (devices.Count > 0)
-            {
-                context.Monitor.Log($"Dispositivos autorizados (ECDSA P-256) ({devices.Count}):", LogLevel.Info);
-                foreach (var d in devices)
-                {
-                    string ipInfo = string.IsNullOrWhiteSpace(d.LastSeenIp) ? "IP no registrada" : $"IP {d.LastSeenIp}";
-                    string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
-                    context.Monitor.Log($"  - {d.Alias} [Peón: {d.BoundPlayerId}, {ipInfo}, Estado: {d.Status}, Huella: {shortFp}...]", LogLevel.Info);
-                }
-            }
-
-            var clients = context.WorldState.AuthorizedClients.Values.OrderBy(c => c.Alias, StringComparer.OrdinalIgnoreCase).ToList();
-            context.Monitor.Log($"Dispositivos emparejados legacy ({clients.Count}):", LogLevel.Info);
-            if (clients.Count == 0)
+            context.Monitor.Log($"Dispositivos autorizados (ECDSA P-256) ({devices.Count}):", LogLevel.Info);
+            if (devices.Count == 0)
             {
                 context.Monitor.Log("  (ninguno)", LogLevel.Info);
             }
             else
             {
+                foreach (var d in devices)
+                {
+                    string ipInfo = string.IsNullOrWhiteSpace(d.LastSeenIp) ? "IP no registrada" : $"IP {d.LastSeenIp}";
+                    string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
+                    string discordInfo = string.IsNullOrWhiteSpace(d.DiscordUserId) ? "" : $", Discord: {d.DiscordUserId}";
+                    string probInfo = d.ProbationStage == ProbationStage.None ? "" : $", Etapa: {d.ProbationStage}";
+                    context.Monitor.Log($"  - @{d.Alias} [Peón: {d.BoundPlayerId}{discordInfo}{probInfo}, {ipInfo}, Estado: {d.Status}, Huella: {shortFp}...]", LogLevel.Info);
+                }
+            }
+
+            var clients = context.WorldState.AuthorizedClients.Values.OrderBy(c => c.Alias, StringComparer.OrdinalIgnoreCase).ToList();
+            if (clients.Count > 0)
+            {
+                context.Monitor.Log($"Dispositivos emparejados legacy residuales ({clients.Count}):", LogLevel.Info);
                 foreach (var c in clients)
                 {
                     string ipInfo = string.IsNullOrWhiteSpace(c.LastSeenIp) ? "IP no registrada" : $"IP {c.LastSeenIp}";
@@ -776,44 +410,8 @@ namespace Pelican4Ever.Modules
                 }
             }
 
-            var invites = context.WorldState.PairingInvites.OrderBy(i => i.ExpiresAtUtc).ToList();
-            context.Monitor.Log($"Invitaciones pendientes ({invites.Count}):", LogLevel.Info);
-            if (invites.Count == 0)
-            {
-                context.Monitor.Log("  (ninguna)", LogLevel.Info);
-            }
-            else
-            {
-                foreach (var inv in invites)
-                {
-                    double hoursLeft = Math.Max(0, (inv.ExpiresAtUtc - now).TotalHours);
-                    context.Monitor.Log(
-                        $"  - Usuario: {inv.Alias} | IP: {inv.AllowedIp} | Código de pairing: {inv.Code} | Caduca en {hoursLeft:F1}h ({inv.ExpiresAtUtc:yyyy-MM-dd HH:mm} UTC)",
-                        LogLevel.Info);
-                }
-            }
-
-            var pending = context.WorldState.PendingEnrollments?.Values.OrderBy(e => e.RequestedAtUtc).ToList();
-            context.Monitor.Log($"Solicitudes de alta pendientes ({pending?.Count ?? 0}):", LogLevel.Info);
-            if (pending == null || pending.Count == 0)
-            {
-                context.Monitor.Log("  (ninguna)", LogLevel.Info);
-            }
-            else
-            {
-                foreach (var req in pending)
-                {
-                    context.Monitor.Log(
-                        $"  - Usuario: {req.Alias} | Huella: {req.GetShortFingerprint()}... | IP: {req.RemoteIp} | Código: {req.InviteCode} | Intentos: {req.Attempts} | Caduca: {req.ExpiresAtUtc:yyyy-MM-dd HH:mm} UTC",
-                        LogLevel.Info);
-                }
-            }
-
-            var pendingFps = new HashSet<string>(
-                pending?.Select(p => p.Fingerprint) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
             var recentObs = GetRecentUnpairedObservationsSnapshot(now)
-                .Where(o => !pendingFps.Contains(o.Fingerprint) && !ServerDeviceRegistry.IsDeviceAuthorized(context.WorldState, o.Fingerprint, out _))
+                .Where(o => !ServerDeviceRegistry.IsDeviceAuthorized(context.WorldState, o.Fingerprint, out _))
                 .OrderByDescending(o => o.ObservedAtUtc)
                 .ToList();
             context.Monitor.Log($"Conexiones ECDSA recientes sin autorizar (últimos 15 min) ({recentObs.Count}):", LogLevel.Info);
@@ -840,57 +438,6 @@ namespace Pelican4Ever.Modules
                     context.Monitor.Log($"  - IP {att.RemoteIp} ({att.TimestampUtc:HH:mm:ss} UTC): {att.Outcome}", LogLevel.Info);
                 }
             }
-        }
-
-        private void OnConsolePairAllow(string command, string[] args)
-        {
-            if (context == null) return;
-
-            if (!Context.IsMainPlayer)
-            {
-                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
-                return;
-            }
-
-            if (args.Length < 2)
-            {
-                context.Monitor.Log("Uso: p4e_pair_allow <usuario> <ip>", LogLevel.Warn);
-                return;
-            }
-
-            string alias = args[0].Trim();
-            string rawIp = args[1].Trim();
-
-            if (!ClientPairingLogic.IsValidInviteIp(rawIp, out string normalizedIp, out string? ipError))
-            {
-                context.Monitor.Log($"Error en p4e_pair_allow: {ipError}", LogLevel.Error);
-                return;
-            }
-
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            TimeSpan ttl = TimeSpan.FromHours(Math.Max(1, context.Config.PairingInviteTtlHours));
-            PairingInvite invite = ClientPairingLogic.CreateInvite(context.WorldState, alias, normalizedIp, ttl, now);
-
-            SavePairingSidecar();
-            PersistenceModule.FlushToSaveData(context, "PairAllow");
-
-            int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
-            int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
-            AdminApiModule.EventLog.Append(
-                HostEventTypes.PlayerPairingInvited,
-                today,
-                time,
-                $"Invitación de emparejamiento creada para '{invite.Alias}' ({invite.AllowedIp}).",
-                new Dictionary<string, object?>
-                {
-                    ["alias"] = invite.Alias,
-                    ["ip"] = invite.AllowedIp,
-                    ["expiresAtUtc"] = invite.ExpiresAtUtc.ToString("O")
-                });
-
-            context.Monitor.Log(
-                $"Alta preparada para '{invite.Alias}' (IP {invite.AllowedIp}). Código de pairing: {invite.Code} (válido {context.Config.PairingInviteTtlHours}h, hasta {invite.ExpiresAtUtc:yyyy-MM-dd HH:mm} UTC).",
-                LogLevel.Info);
         }
 
         private static void FinishPairApprove(AuthorizedDevice? device, string message, string flushTag)
@@ -930,12 +477,13 @@ namespace Pelican4Ever.Modules
 
             if (args.Length == 0)
             {
-                context.Monitor.Log("Uso: p4e_pair_approve <huella_o_alias> [peon_id_o_nombre]", LogLevel.Warn);
+                context.Monitor.Log("Uso: p4e_pair_approve <huella> [alias_o_peon]", LogLevel.Warn);
                 return;
             }
 
             string target = args[0].Trim();
             DateTimeOffset now = DateTimeOffset.UtcNow;
+            var observations = GetRecentUnpairedObservationsSnapshot(now);
 
             if (args.Length > 1)
             {
@@ -961,7 +509,7 @@ namespace Pelican4Ever.Modules
                         }
                     }
 
-                    if (!DeviceMigrationLogic.MigratePlayer(context.WorldState, target, secondArg, now, out AuthorizedDevice? dev, out PlayerRecord? rec, out string migMsg))
+                    if (!DeviceMigrationLogic.MigratePlayer(context.WorldState, target, secondArg, now, out AuthorizedDevice? dev, out PlayerRecord? rec, out string migMsg, observations))
                     {
                         context.Monitor.Log(migMsg, LogLevel.Warn);
                         return;
@@ -972,19 +520,6 @@ namespace Pelican4Ever.Modules
                     return;
                 }
 
-                var pendingMatch = DeviceEnrollmentLogic.FindPendingEnrollment(context.WorldState, target);
-                if (pendingMatch != null && string.Equals(pendingMatch.Alias, secondArg, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!DeviceEnrollmentLogic.ApproveEnrollment(context.WorldState, target, 0, now, out AuthorizedDevice? pendingDev, out string pendingMsg))
-                    {
-                        context.Monitor.Log(pendingMsg, LogLevel.Warn);
-                        return;
-                    }
-                    FinishPairApprove(pendingDev, pendingMsg, "PairApprove");
-                    return;
-                }
-
-                var observations = GetRecentUnpairedObservationsSnapshot(now);
                 if (DeviceEnrollmentLogic.ApproveObservedDevice(context.WorldState, target, secondArg, observations, now, out AuthorizedDevice? obsDev, out string obsMsg))
                 {
                     FinishPairApprove(obsDev, obsMsg, "PairApproveObserved");
@@ -997,14 +532,10 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
-            if (!DeviceEnrollmentLogic.ApproveEnrollment(context.WorldState, target, 0, now, out AuthorizedDevice? device, out string message))
+            if (!DeviceEnrollmentLogic.ApproveObservedDevice(context.WorldState, target, null, observations, now, out AuthorizedDevice? device, out string message))
             {
-                var observations = GetRecentUnpairedObservationsSnapshot(now);
-                if (!DeviceEnrollmentLogic.ApproveObservedDevice(context.WorldState, target, null, observations, now, out device, out message))
-                {
-                    context.Monitor.Log(message, LogLevel.Warn);
-                    return;
-                }
+                context.Monitor.Log(message, LogLevel.Warn);
+                return;
             }
 
             FinishPairApprove(device, message, "PairApprove");
@@ -1035,8 +566,10 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+
             // 1. Respaldo verificable con suma SHA-256 antes de cualquier cambio
-            if (!DeviceMigrationLogic.CreateVerifiableBackup(sidecarPath, context.WorldState, DateTimeOffset.UtcNow, out VerifiableBackupResult? backup, out string? backupError))
+            if (!DeviceMigrationLogic.CreateVerifiableBackup(sidecarPath, context.WorldState, now, out VerifiableBackupResult? backup, out string? backupError))
             {
                 context.Monitor.Log($"[ClientSecurity] Error crítico al crear la copia de seguridad verificable previa a la migración: {backupError}", LogLevel.Error);
                 return;
@@ -1045,7 +578,8 @@ namespace Pelican4Ever.Modules
             context.Monitor.Log($"[ClientSecurity] Copia de seguridad verificada: {Path.GetFileName(backup?.BackupPath)} (SHA-256: {backup?.Sha256Checksum[..12]}...).", LogLevel.Info);
 
             // 2. Ejecutar la migración atómica y purgar credenciales legadas
-            if (!DeviceMigrationLogic.MigratePlayer(context.WorldState, targetDevice, targetPlayer, DateTimeOffset.UtcNow, out AuthorizedDevice? dev, out PlayerRecord? rec, out string message))
+            var observations = GetRecentUnpairedObservationsSnapshot(now);
+            if (!DeviceMigrationLogic.MigratePlayer(context.WorldState, targetDevice, targetPlayer, now, out AuthorizedDevice? dev, out PlayerRecord? rec, out string message, observations))
             {
                 context.Monitor.Log(message, LogLevel.Warn);
                 return;
@@ -1073,34 +607,6 @@ namespace Pelican4Ever.Modules
             context.Monitor.Log(message, LogLevel.Info);
         }
 
-        private void OnConsolePairReject(string command, string[] args)
-        {
-            if (context == null) return;
-
-            if (!Context.IsMainPlayer)
-            {
-                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
-                return;
-            }
-
-            if (args.Length == 0)
-            {
-                context.Monitor.Log("Uso: p4e_pair_reject <huella_o_alias>", LogLevel.Warn);
-                return;
-            }
-
-            string target = args[0].Trim();
-            if (!DeviceEnrollmentLogic.RejectOrCancelEnrollment(context.WorldState, target, out string message))
-            {
-                context.Monitor.Log(message, LogLevel.Warn);
-                return;
-            }
-
-            SavePairingSidecar();
-            PersistenceModule.FlushToSaveData(context, "PairReject");
-            context.Monitor.Log(message, LogLevel.Info);
-        }
-
         private void OnConsolePairRevoke(string command, string[] args)
         {
             if (context == null) return;
@@ -1113,7 +619,7 @@ namespace Pelican4Ever.Modules
 
             if (args.Length == 0)
             {
-                context.Monitor.Log("Uso: p4e_pair_revoke <usuario_o_ip_o_id>", LogLevel.Warn);
+                context.Monitor.Log("Uso: p4e_pair_revoke <huella_alias_discord_o_id>", LogLevel.Warn);
                 return;
             }
 
@@ -1126,7 +632,6 @@ namespace Pelican4Ever.Modules
 
             foreach (long playerId in affectedPlayerIds)
             {
-                pendingPairingSessions.Remove(playerId);
                 if (Game1.netWorldState?.Value?.farmhandData != null
                     && Game1.netWorldState.Value.farmhandData.TryGetValue(playerId, out Farmer? f)
                     && f != null)
@@ -1212,9 +717,6 @@ namespace Pelican4Ever.Modules
                 }
             }
 
-            foreach (long playerId in targetIds)
-                pendingPairingSessions.Remove(playerId);
-
             foreach (Farmer online in Game1.getOnlineFarmers())
             {
                 if (online.UniqueMultiplayerID == Game1.player?.UniqueMultiplayerID)
@@ -1237,29 +739,31 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            ProbationAndBlacklistLogic.PurgeExpiredTickets(context.WorldState, now);
-            int used = ProbationAndBlacklistLogic.CountPutreActiveSlots(context.WorldState, now);
-            int max = ProbationAndBlacklistLogic.MaxConcurrentPutreSlots;
+            int used = ProbationAndBlacklistLogic.CountActiveAdmissionSlots(context.WorldState);
+            int max = ProbationAndBlacklistLogic.MaxConcurrentAdmissionSlots;
 
-            context.Monitor.Log($"Estado Putre — Cupos en uso: {used}/{max} (libres: {Math.Max(0, max - used)}).", LogLevel.Info);
-
-            var tickets = context.WorldState.PutreTickets ?? new List<PutreAdmissionTicket>();
-            context.Monitor.Log($"Tickets pendientes ({tickets.Count}):", LogLevel.Info);
-            foreach (var t in tickets)
-            {
-                context.Monitor.Log($"  - {t.Alias} (Discord {t.DiscordUserId}), expira {t.ExpiresAtUtc:yyyy-MM-ddTHH:mm:ssZ}", LogLevel.Info);
-            }
+            context.Monitor.Log($"Estado Admisión (#pelican-gate) — Cupos en observación inicial (15m): {used}/{max} (libres: {Math.Max(0, max - used)}).", LogLevel.Info);
 
             var observing = (context.WorldState.AuthorizedDevices?.Values ?? Enumerable.Empty<AuthorizedDevice>())
-                .Where(d => d != null && string.Equals(d.InvitedBy, "putre", StringComparison.OrdinalIgnoreCase) && d.ProbationStage == ProbationStage.Observing)
+                .Where(d => d != null && ProbationAndBlacklistLogic.IsAutonomousGateInvite(d.InvitedBy) && d.ProbationStage == ProbationStage.Observing)
                 .OrderBy(d => d.CreatedAtUtc)
                 .ToList();
-            context.Monitor.Log($"Dispositivos en observación ({observing.Count}):", LogLevel.Info);
+            context.Monitor.Log($"Dispositivos en observación inicial 15m ({observing.Count}):", LogLevel.Info);
             foreach (var d in observing)
             {
                 string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
-                context.Monitor.Log($"  - {d.Alias} (huella {shortFp}, Discord {d.DiscordUserId}, peón {d.BoundPlayerId}, alta {d.CreatedAtUtc:yyyy-MM-ddTHH:mm:ssZ})", LogLevel.Info);
+                context.Monitor.Log($"  - @{d.Alias} (huella {shortFp}, Discord {d.DiscordUserId}, peón {d.BoundPlayerId}, alta {d.CreatedAtUtc:yyyy-MM-ddTHH:mm:ssZ})", LogLevel.Info);
+            }
+
+            var watching = (context.WorldState.AuthorizedDevices?.Values ?? Enumerable.Empty<AuthorizedDevice>())
+                .Where(d => d != null && ProbationAndBlacklistLogic.IsAutonomousGateInvite(d.InvitedBy) && d.ProbationStage == ProbationStage.Watching)
+                .OrderBy(d => d.CreatedAtUtc)
+                .ToList();
+            context.Monitor.Log($"Dispositivos en vigilancia 2h - hueco libre ({watching.Count}):", LogLevel.Info);
+            foreach (var d in watching)
+            {
+                string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
+                context.Monitor.Log($"  - @{d.Alias} (huella {shortFp}, Discord {d.DiscordUserId}, peón {d.BoundPlayerId}, alta {d.CreatedAtUtc:yyyy-MM-ddTHH:mm:ssZ})", LogLevel.Info);
             }
 
             var bl = context.WorldState.Blacklist ?? new List<BlacklistEntry>();
@@ -1271,7 +775,7 @@ namespace Pelican4Ever.Modules
             }
         }
 
-        private void OnConsoleProbationTicket(string command, string[] args)
+        private void OnConsoleProbationAdmit(string command, string[] args)
         {
             if (context == null || !Context.IsMainPlayer)
             {
@@ -1279,49 +783,19 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
-            if (args.Length < 2)
+            if (args.Length < 3)
             {
-                FailCommand("Uso: p4e_probation_ticket <discord_id> <alias>");
-                return;
-            }
-
-            if (!ProbationAndBlacklistLogic.OpenTicket(
-                    context.WorldState,
-                    args[0],
-                    args[1],
-                    DateTimeOffset.UtcNow,
-                    out _,
-                    out string message))
-            {
-                FailCommand(message);
-                return;
-            }
-
-            SavePairingSidecar();
-            PersistenceModule.FlushToSaveData(context, "ProbationTicket");
-            context.Monitor.Log(message, LogLevel.Info);
-        }
-
-        private void OnConsoleProbationApprove(string command, string[] args)
-        {
-            if (context == null || !Context.IsMainPlayer)
-            {
-                FailCommand("Este comando solo está disponible en el servidor anfitrión.");
-                return;
-            }
-
-            if (args.Length < 2)
-            {
-                FailCommand("Uso: p4e_probation_approve <discord_id> <huella>");
+                FailCommand("Uso: p4e_probation_admit <discord_id> <alias> <huella>");
                 return;
             }
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             var observations = GetRecentUnpairedObservationsSnapshot(now);
-            if (!ProbationAndBlacklistLogic.ApproveTicketDevice(
+            if (!ProbationAndBlacklistLogic.AdmitObservedDevice(
                     context.WorldState,
                     args[0],
                     args[1],
+                    args[2],
                     observations,
                     now,
                     out AuthorizedDevice? device,
@@ -1332,7 +806,7 @@ namespace Pelican4Ever.Modules
             }
 
             SavePairingSidecar();
-            PersistenceModule.FlushToSaveData(context, "ProbationApprove");
+            PersistenceModule.FlushToSaveData(context, "ProbationAdmit");
 
             int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
             int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
@@ -1349,6 +823,57 @@ namespace Pelican4Ever.Modules
                     ["invitedBy"] = device?.InvitedBy,
                     ["probationStage"] = device?.ProbationStage.ToString()
                 });
+
+            context.Monitor.Log(message, LogLevel.Info);
+        }
+
+        private void OnConsoleProbationWatch(string command, string[] args)
+        {
+            if (context == null || !Context.IsMainPlayer)
+            {
+                FailCommand("Este comando solo está disponible en el servidor anfitrión.");
+                return;
+            }
+
+            if (args.Length < 1)
+            {
+                FailCommand("Uso: p4e_probation_watch <objetivo>");
+                return;
+            }
+
+            string target = string.Join(" ", args).Trim();
+            if (!ProbationAndBlacklistLogic.AdvanceToWatching(
+                    context.WorldState,
+                    target,
+                    DateTimeOffset.UtcNow,
+                    out AuthorizedDevice? device,
+                    out string message))
+            {
+                FailCommand(message);
+                return;
+            }
+
+            bool wasAlreadyWatching = message.Contains("ya se encontraba", StringComparison.OrdinalIgnoreCase);
+            SavePairingSidecar();
+            PersistenceModule.FlushToSaveData(context, "ProbationWatch");
+
+            if (!wasAlreadyWatching)
+            {
+                int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
+                int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
+                AdminApiModule.EventLog.Append(
+                    HostEventTypes.PlayerProbationWatching,
+                    today,
+                    time,
+                    message,
+                    new Dictionary<string, object?>
+                    {
+                        ["alias"] = device?.Alias,
+                        ["fingerprint"] = device?.Fingerprint,
+                        ["discordUserId"] = device?.DiscordUserId,
+                        ["boundPlayerId"] = device?.BoundPlayerId
+                    });
+            }
 
             context.Monitor.Log(message, LogLevel.Info);
         }
@@ -1400,32 +925,6 @@ namespace Pelican4Ever.Modules
             context.Monitor.Log(message, LogLevel.Info);
         }
 
-        private void OnConsoleProbationCancel(string command, string[] args)
-        {
-            if (context == null || !Context.IsMainPlayer)
-            {
-                FailCommand("Este comando solo está disponible en el servidor anfitrión.");
-                return;
-            }
-
-            if (args.Length < 1)
-            {
-                FailCommand("Uso: p4e_probation_cancel <discord_id_o_alias>");
-                return;
-            }
-
-            string target = string.Join(" ", args).Trim();
-            if (!ProbationAndBlacklistLogic.CancelTicket(context.WorldState, target, out string message))
-            {
-                FailCommand(message);
-                return;
-            }
-
-            SavePairingSidecar();
-            PersistenceModule.FlushToSaveData(context, "ProbationCancel");
-            context.Monitor.Log(message, LogLevel.Info);
-        }
-
         private void OnConsoleProbationBlacklist(string command, string[] args)
         {
             if (context == null || !Context.IsMainPlayer)
@@ -1446,7 +945,7 @@ namespace Pelican4Ever.Modules
                     context.WorldState,
                     target,
                     reason,
-                    "putre",
+                    "yuki",
                     DateTimeOffset.UtcNow,
                     out BlacklistEntry? entry,
                     out List<long> affectedIds,
@@ -1691,69 +1190,11 @@ namespace Pelican4Ever.Modules
                     DateTimeOffset obsNow = DateTimeOffset.UtcNow;
                     RecordUnpairedObservation(fingerprint, pubKeySpki, remoteIp, obsNow);
 
-                    context.WorldState.PendingEnrollments ??= new Dictionary<string, DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
-                    if (context.WorldState.PendingEnrollments.TryGetValue(fingerprint, out var existingEnroll))
-                    {
-                        existingEnroll.Attempts++;
-                        existingEnroll.RemoteIp = ClientPairingLogic.NormalizeIp(remoteIp);
-                        SavePairingSidecar();
-                        string existingShort = fingerprint.Length >= 12 ? fingerprint[..12] : fingerprint;
-                        context.Monitor.Log($"[ClientSecurity] Solicitud de alta pendiente reiterada para '{existingEnroll.Alias}' (huella: {existingShort}...) desde IP {remoteIp}.", LogLevel.Info);
-                        alreadyHandled = true;
-                        RecordConnectionAttempt(remoteIp, fingerprint, $"Solicitud pendiente: {existingEnroll.Alias} ({existingShort})", logWarn: false);
-                        DisconnectConnectionById(connectionId, $"Dispositivo registrado para aprobación. Huella: {existingShort}. Solicita al propietario que apruebe tu acceso en Discord.");
-                        return false;
-                    }
-
-                    var activeInvite = ClientPairingLogic.FindUnclaimedInviteForIp(context.WorldState, remoteIp, obsNow, fingerprint);
-                    if (activeInvite != null)
-                    {
-                        var enroll = new DeviceEnrollmentRequest
-                        {
-                            Fingerprint = fingerprint,
-                            PublicKeyBase64 = Convert.ToBase64String(pubKeySpki),
-                            Alias = activeInvite.Alias,
-                            RemoteIp = ClientPairingLogic.NormalizeIp(remoteIp),
-                            InviteCode = activeInvite.Code,
-                            RequestedAtUtc = obsNow,
-                            ExpiresAtUtc = activeInvite.ExpiresAtUtc,
-                            Attempts = 1
-                        };
-                        context.WorldState.PendingEnrollments[fingerprint] = enroll;
-
-                        SavePairingSidecar();
-                        string shortFp = fingerprint.Length >= 12 ? fingerprint[..12] : fingerprint;
-                        context.Monitor.Log($"[ClientSecurity] Solicitud de alta registrada para '{activeInvite.Alias}' (huella: {shortFp}...) desde IP {remoteIp}.", LogLevel.Info);
-                        alreadyHandled = true;
-                        RecordConnectionAttempt(remoteIp, fingerprint, $"Solicitud pendiente: {activeInvite.Alias} ({shortFp})", logWarn: false);
-                        DisconnectConnectionById(connectionId, $"Dispositivo registrado para aprobación. Huella: {shortFp}. Solicita al propietario que apruebe tu acceso en Discord.");
-                        return false;
-                    }
-
                     string fpShort = fingerprint.Length >= 12 ? fingerprint[..12] : fingerprint;
-                    if (ClientPairingLogic.FindActiveInviteForIp(context.WorldState, remoteIp, obsNow) != null)
-                    {
-                        context.Monitor.Log($"[ClientSecurity] Dispositivo válido con huella {fpShort}... pero todas las invitaciones para IP {remoteIp} están reservadas por otras solicitudes pendientes.", LogLevel.Info);
-                        alreadyHandled = true;
-                        RecordConnectionAttempt(remoteIp, fingerprint, $"Invitaciones de IP reservadas ({fpShort})", logWarn: false);
-                        DisconnectConnectionById(connectionId, "Todas las invitaciones para tu IP están reservadas por otras solicitudes pendientes. Pide al propietario que apruebe o cree otra invitación en Discord.");
-                        return false;
-                    }
-
-                    ProbationAndBlacklistLogic.PurgeExpiredTickets(context.WorldState, obsNow);
-                    if ((context.WorldState.PutreTickets?.Count ?? 0) > 0)
-                    {
-                        context.Monitor.Log($"[ClientSecurity] Dispositivo con solicitud Putre observada: huella {fpShort}... desde IP {remoteIp}.", LogLevel.Info);
-                        alreadyHandled = true;
-                        RecordConnectionAttempt(remoteIp, fingerprint, $"Observado para #pelican-gate ({fpShort})", logWarn: false);
-                        DisconnectConnectionById(connectionId, $"Active admission request. Your fingerprint is: {fpShort} — Paste it in Discord (#pelican-gate).");
-                        return false;
-                    }
-
-                    context.Monitor.Log($"[ClientSecurity] Dispositivo válido con huella {fpShort}... pero no autorizado ni con invitación activa.", LogLevel.Info);
+                    context.Monitor.Log($"[ClientSecurity] Dispositivo ECDSA sin emparejar observado: huella {fpShort}... desde IP {remoteIp}.", LogLevel.Info);
                     alreadyHandled = true;
-                    RecordConnectionAttempt(remoteIp, fingerprint, $"Bloqueado (huella {fpShort} sin invitación)", logWarn: false);
-                    DisconnectConnectionById(connectionId, $"Servidor protegido por lista blanca. Huella: {fpShort}. Solicita una invitación al propietario o usa #pelican-gate en Discord.");
+                    RecordConnectionAttempt(remoteIp, fingerprint, $"Observado para #pelican-gate ({fpShort})", logWarn: false);
+                    DisconnectConnectionById(connectionId, $"Pairing required. Your fingerprint is: {fpShort} — Paste it in Discord (#pelican-gate) to verify your device.");
                     return false;
                 }
 
@@ -1773,47 +1214,6 @@ namespace Pelican4Ever.Modules
                 context.Monitor.Log($"[ClientSecurity] No se pudo verificar el desafío de conexión: {ex.GetType().Name}.", LogLevel.Warn);
             }
             return false;
-        }
-
-        private static string ResolveRemoteIpByPlayerId(long playerId)
-        {
-            if (playerRemoteIps.TryGetValue(playerId, out string? cached) && !string.IsNullOrEmpty(cached))
-                return cached;
-
-            try
-            {
-                if (Game1.server is GameServer gs &&
-                    AccessTools.Field(typeof(GameServer), "servers")?.GetValue(gs) is IEnumerable servers)
-                {
-                    foreach (object? obj in servers)
-                    {
-                        if (obj is Server srv)
-                        {
-                            string? userId = srv.getUserId(playerId);
-                            string normId = ClientPairingLogic.NormalizeIp(userId);
-                            if (!string.IsNullOrEmpty(normId))
-                            {
-                                playerRemoteIps[playerId] = normId;
-                                return normId;
-                            }
-                        }
-                    }
-                }
-
-                string? raw = Game1.server?.getUserName(playerId);
-                string norm = ClientPairingLogic.NormalizeIp(raw);
-                if (!string.IsNullOrEmpty(norm))
-                {
-                    playerRemoteIps[playerId] = norm;
-                    return norm;
-                }
-            }
-            catch
-            {
-                // Ignorar
-            }
-
-            return string.Empty;
         }
 
         private static void DisconnectConnectionById(string? connectionId, string reason)
@@ -2051,21 +1451,9 @@ namespace Pelican4Ever.Modules
 
             Game1.player.modData[ClientVersionGuardModule.ProtocolKey] = ClientVersionGuardModule.ProtocolRevision;
 
-            // Si el peón seleccionado ya tiene asignado nuestro token de cliente legado, lo preservamos
-            // para permitir el juego transparente con servidores que aún no han completado la migración de ranura.
-            if (!string.IsNullOrEmpty(ClientIdentity.CurrentToken) &&
-                string.Equals(Game1.player.userID.Value, ClientIdentity.CurrentToken, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(ClientIdentity.DeviceFingerprint))
             {
-                Game1.player.userID.Value = ClientIdentity.CurrentToken;
-                return;
-            }
-
-            string publicId = !string.IsNullOrEmpty(ClientIdentity.DeviceFingerprint)
-                ? ClientIdentity.DeviceFingerprint
-                : ClientIdentity.CurrentToken;
-            if (!string.IsNullOrWhiteSpace(publicId))
-            {
-                Game1.player.userID.Value = publicId;
+                Game1.player.userID.Value = ClientIdentity.DeviceFingerprint;
             }
         }
 
@@ -2076,20 +1464,9 @@ namespace Pelican4Ever.Modules
 
         public static bool Prefix_Client_GetUserID(ref string __result)
         {
-            if (Game1.player != null &&
-                !string.IsNullOrEmpty(ClientIdentity.CurrentToken) &&
-                string.Equals(Game1.player.userID.Value, ClientIdentity.CurrentToken, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(ClientIdentity.DeviceFingerprint))
             {
-                __result = ClientIdentity.CurrentToken;
-                return false;
-            }
-
-            string publicId = !string.IsNullOrEmpty(ClientIdentity.DeviceFingerprint)
-                ? ClientIdentity.DeviceFingerprint
-                : ClientIdentity.CurrentToken;
-            if (!string.IsNullOrWhiteSpace(publicId))
-            {
-                __result = publicId;
+                __result = ClientIdentity.DeviceFingerprint;
                 return false;
             }
             return true;
@@ -2574,18 +1951,38 @@ namespace Pelican4Ever.Modules
                     }
 
                     var playerRecord = context.WorldState.GetOrCreatePlayer(farmhandId, serverFarmer.Name);
+                    bool identitySynced = false;
 
                     if (slotAuth == SlotSelectionResult.AllowedClaimedNew)
                     {
                         if (context.WorldState.AuthorizedDevices.TryGetValue(verifiedFingerprint, out AuthorizedDevice? dev) && dev != null)
                         {
                             dev.BoundPlayerId = farmhandId;
+                            if (!string.IsNullOrWhiteSpace(dev.Alias))
+                                playerRecord.DiscordAlias = dev.Alias;
+                            if (!string.IsNullOrWhiteSpace(dev.DiscordUserId))
+                                playerRecord.DiscordUserId = dev.DiscordUserId;
                         }
                         playerRecord.OwnerToken = verifiedFingerprint;
                         serverFarmer.userID.Value = verifiedFingerprint;
                         SavePairingSidecar();
                         PersistenceModule.FlushToSaveData(context, "SlotClaimed");
                         context.Monitor.Log($"[ClientSecurity] Peón libre {farmhandId} ('{serverFarmer.Name}') reclamado por el dispositivo {verifiedFingerprint[..12]}...", LogLevel.Info);
+                    }
+                    else if (context.WorldState.AuthorizedDevices.TryGetValue(verifiedFingerprint, out AuthorizedDevice? boundDev) && boundDev != null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(boundDev.Alias) && string.IsNullOrWhiteSpace(playerRecord.DiscordAlias))
+                        {
+                            playerRecord.DiscordAlias = boundDev.Alias;
+                            identitySynced = true;
+                        }
+                        if (!string.IsNullOrWhiteSpace(boundDev.DiscordUserId) && string.IsNullOrWhiteSpace(playerRecord.DiscordUserId))
+                        {
+                            playerRecord.DiscordUserId = boundDev.DiscordUserId;
+                            identitySynced = true;
+                        }
+                        if (identitySynced)
+                            PersistenceModule.FlushToSaveData(context, "DiscordIdentitySync");
                     }
 
                     userId = verifiedFingerprint;
@@ -2607,8 +2004,15 @@ namespace Pelican4Ever.Modules
                         playerRecord.OwnerToken = verifiedFp;
                         if (string.IsNullOrWhiteSpace(serverFarmer.userID.Value))
                             serverFarmer.userID.Value = verifiedFp;
-                        if (context.WorldState.AuthorizedDevices.TryGetValue(verifiedFp, out AuthorizedDevice? dev) && dev != null && dev.BoundPlayerId == 0)
-                            dev.BoundPlayerId = farmhandId;
+                        if (context.WorldState.AuthorizedDevices.TryGetValue(verifiedFp, out AuthorizedDevice? dev) && dev != null)
+                        {
+                            if (dev.BoundPlayerId == 0)
+                                dev.BoundPlayerId = farmhandId;
+                            if (!string.IsNullOrWhiteSpace(dev.Alias))
+                                playerRecord.DiscordAlias = dev.Alias;
+                            if (!string.IsNullOrWhiteSpace(dev.DiscordUserId))
+                                playerRecord.DiscordUserId = dev.DiscordUserId;
+                        }
                         SavePairingSidecar();
                         PersistenceModule.FlushToSaveData(context, "SlotClaimed");
                     }
@@ -2629,8 +2033,7 @@ namespace Pelican4Ever.Modules
                 string slotIdentifier = farmer.userID.Value ?? string.Empty;
                 bool belongsToAnother = PlayerAuthLogic.BelongsToAnotherClient(
                     slotIdentifier,
-                    ClientIdentity.DeviceFingerprint,
-                    ClientIdentity.CurrentToken);
+                    ClientIdentity.DeviceFingerprint);
 
                 // Sobrescribe el valor calculado por el juego nativo (que comparó contra GetUserID() de Steam/GOG)
                 AccessTools.Field(typeof(FarmhandMenu.FarmhandSlot), "_belongsToAnotherPlayer")?.SetValue(__instance, belongsToAnother);

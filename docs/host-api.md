@@ -91,7 +91,9 @@ Devuelve los jugadores conectados y registrados, su ubicación y coordenadas act
       "SatietyGameDay": 12,
       "PendingMarketGold": 0,
       "IsClaimed": true,
-      "OwnerTokenMasked": "a1b2...c5d6"
+      "OwnerTokenMasked": "a1b2...c5d6",
+      "DiscordUserId": "123456789012345678",
+      "DiscordAlias": "alice_discord"
     }
   ],
   "NativeHost": {
@@ -353,17 +355,13 @@ Lista **cerrada** de comandos de consola de Pelican que se pueden ejecutar a dis
 }
 ```
 
-`Risk`: **`Read`** solo informa (`p4e_status`, `p4e_doors`, `p4e_claim_list`, `p4e_pair_list`); **`Safe`** cambia algo sin poder perder progreso (`p4e_checkpoint_now`: guarda y copia sin cambiar de día; `p4e_pair_allow <usuario> <ip>`: prepara un alta por IP con código de pairing válido `PairingInviteTtlHours`, 72 h por defecto); **`Sensitive`** cambia el mundo o a un jugador (`p4e_claim_reset`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_pair_revoke`, `p4e_forage_wave`, `p4e_festival_move`, `p4e_time`): quien lo invoque debería tener la aprobación del dueño. Quedan fuera a propósito `p4e_rollover_now` (adelanta el día; usa `POST /api/rollover`), `p4e_safe_restart` (tiene su ruta con avisos), `p4e_migrate_save`, `p4e_give_*` y los comandos de prueba.
+`Risk`: **`Read`** solo informa (`p4e_status`, `p4e_doors`, `p4e_claim_list`, `p4e_pair_list`, `p4e_probation_status`); **`Safe`** cambia algo sin poder perder progreso (`p4e_checkpoint_now`: guarda y copia sin cambiar de día; `p4e_probation_admit`, `p4e_probation_watch`, `p4e_probation_graduate`, `p4e_probation_blacklist`: gestión del ciclo `#pelican-gate` / probation / blacklist); **`Sensitive`** cambia el mundo o autoriza/revoca a un jugador manualmente (`p4e_claim_reset`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_pair_revoke`, `p4e_blacklist_remove`, `p4e_forage_wave`, `p4e_festival_move`, `p4e_time`): requiere aprobación del dueño. Quedan fuera a propósito `p4e_rollover_now` (adelanta el día; usa `POST /api/rollover`), `p4e_safe_restart` (tiene su ruta con avisos), `p4e_migrate_save`, `p4e_give_*` y los comandos de prueba.
 
 `p4e_time` usa la misma gramática que el comando de consola (`+X`, `-X`, `X`, `Xm`, `reset`, `set HH:mm`, `set HHMM`, `set=...`); no se añaden formatos nuevos.
 
-Hay comandos que **solo** existen en la consola de SMAPI y no en esta lista: `p4e_pair_reject`
-(rechaza una solicitud pendiente), `p4e_checkpoint_spike` (requiere `CheckpointDebugMode`), los
-`p4e_farm_*`, `p4e_skill`, `p4e_weather`, `p4e_lightning` (requieren `EnableTestCommands`),
-`p4e_render`, `p4e_rollover_now`, `p4e_safe_restart`, `p4e_migrate_save` y
-`p4e_give_*`.
+Hay comandos que **solo** existen en la consola de SMAPI y no en esta lista: `p4e_checkpoint_spike` (requiere `CheckpointDebugMode`), los `p4e_farm_*`, `p4e_skill`, `p4e_weather`, `p4e_lightning` (requieren `EnableTestCommands`), `p4e_render`, `p4e_rollover_now`, `p4e_safe_restart`, `p4e_migrate_save` y `p4e_give_*`.
 
-En conexión directa por IP, un cliente actualizado que ya estuviera autorizado responde al desafío del servidor (`P4E\x02`) durante el descubrimiento, antes de recibir la lista de personajes. El desafío caduca a los 30 segundos, está ligado a la sesión del host y solo admite una respuesta. El cliente demuestra la posesión de su clave privada asimétrica mediante firma digital ECDSA NIST P-256 sin transmitir secretos por el canal de juego; cambiar de IP no exige un nuevo emparejamiento. Tanto el servidor como el cliente deben tener esta versión. Los clientes antiguos reciben un rechazo seguro con aviso de versión. La aprobación de un dispositivo nuevo se gestiona fuera de banda (por mensaje directo en Discord vía Putre) validando su huella digital pública.
+En conexión directa por IP, un cliente actualizado que ya estuviera autorizado responde al desafío del servidor (`P4E\x02`) durante el descubrimiento, antes de recibir la lista de personajes. El desafío caduca a los 30 segundos, está ligado a la sesión del host y solo admite una respuesta. El cliente demuestra la posesión de su clave privada asimétrica mediante firma digital ECDSA NIST P-256 sin transmitir secretos por el canal de juego; cambiar de IP no exige un nuevo emparejamiento. Tanto el servidor como el cliente deben tener esta versión. Los clientes antiguos reciben un rechazo seguro con aviso de versión. La admisión de un dispositivo nuevo se realiza con su huella digital pública en Discord (`#pelican-gate` con Yuki, en 1 paso y con su `@usuario` de Discord como alias, o aprobación manual del propietario mediante `p4e_pair_approve`).
 
 Este desafío autentica la identidad del dispositivo y el acceso a la ranura de peón hasta la entrada al juego. El cifrado del tráfico UDP durante la partida queda fuera del alcance acordado.
 
@@ -440,7 +438,7 @@ También: comando de consola `p4e_render [status] | <minutos> | off` (solicitant
 
 ### `GET /api/v1/host/probation`
 
-Devuelve el estado del protocolo de admisión de Putre (`MaxSlots` = 2, `UsedSlots`, `AvailableSlots`), tickets abiertos, dispositivos en observación conductual con sus métricas (tiempo conectado, bloqueos de `VisitorGuard`, chat, economía y rollovers) y la lista negra permanente (`Blacklist`).
+Devuelve el estado de admisión autónoma (`MaxSlots` = 2 huecos concurrentes en fase inicial `Observing` de 15 min, `UsedSlots`, `AvailableSlots`; al pasar a `Watching` de 2 h el hueco se libera), `Tickets` (vacío por compatibilidad), la lista de dispositivos en observación/vigilancia/graduación con sus métricas conductuales (tiempo conectado, bloqueos de `VisitorGuard`, chat, economía y rollovers) y la lista negra permanente (`Blacklist`).
 
 ### `GET /api/v1/host/health`
 

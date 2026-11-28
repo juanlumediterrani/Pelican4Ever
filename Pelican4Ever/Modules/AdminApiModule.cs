@@ -913,6 +913,13 @@ namespace Pelican4Ever.Modules
                 bool isAgentHost = p.UniqueMultiplayerID == hostId && context!.Config.AgentHost;
                 bool isInHome = isAgentHost && isOnline && farmer?.currentLocation is StardewValley.Locations.FarmHouse;
 
+                AuthorizedDevice? boundDev = null;
+                if (!string.IsNullOrWhiteSpace(p.OwnerToken) && state.AuthorizedDevices != null)
+                    state.AuthorizedDevices.TryGetValue(p.OwnerToken, out boundDev);
+                boundDev ??= state.AuthorizedDevices?.Values.FirstOrDefault(d => d != null && d.BoundPlayerId == p.UniqueMultiplayerID);
+                string discordUserId = !string.IsNullOrWhiteSpace(p.DiscordUserId) ? p.DiscordUserId : (boundDev?.DiscordUserId ?? string.Empty);
+                string discordAlias = !string.IsNullOrWhiteSpace(p.DiscordAlias) ? p.DiscordAlias : (boundDev?.Alias ?? string.Empty);
+
                 response.Players.Add(new HostPlayerDetailDto
                 {
                     PlayerId = p.UniqueMultiplayerID,
@@ -938,7 +945,9 @@ namespace Pelican4Ever.Modules
                     SatietyGameDay = p.SatietyGameDay,
                     PendingMarketGold = p.PendingMarketGold,
                     IsClaimed = PlayerAuthLogic.IsClaimed(p),
-                    OwnerTokenMasked = PlayerAuthLogic.MaskToken(p.OwnerToken)
+                    OwnerTokenMasked = PlayerAuthLogic.MaskToken(p.OwnerToken),
+                    DiscordUserId = discordUserId,
+                    DiscordAlias = discordAlias
                 });
             }
 
@@ -963,44 +972,26 @@ namespace Pelican4Ever.Modules
         {
             var state = context!.WorldState;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ProbationAndBlacklistLogic.PurgeExpiredTickets(state, now);
 
             int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
             var onlineById = Context.IsWorldReady
                 ? Game1.getOnlineFarmers().ToDictionary(f => f.UniqueMultiplayerID)
                 : new Dictionary<long, Farmer>();
 
-            int used = ProbationAndBlacklistLogic.CountPutreActiveSlots(state, now);
+            int used = ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state);
             var response = new HostProbationResponseDto
             {
-                MaxSlots = ProbationAndBlacklistLogic.MaxConcurrentPutreSlots,
+                MaxSlots = ProbationAndBlacklistLogic.MaxConcurrentAdmissionSlots,
                 UsedSlots = used,
-                AvailableSlots = Math.Max(0, ProbationAndBlacklistLogic.MaxConcurrentPutreSlots - used),
+                AvailableSlots = Math.Max(0, ProbationAndBlacklistLogic.MaxConcurrentAdmissionSlots - used),
                 CurrentGameDay = today
             };
-
-            if (state.PutreTickets != null)
-            {
-                foreach (PutreAdmissionTicket t in state.PutreTickets.OrderBy(x => x.CreatedAtUtc))
-                {
-                    if (t == null)
-                        continue;
-
-                    response.Tickets.Add(new HostProbationTicketDto
-                    {
-                        DiscordUserId = t.DiscordUserId,
-                        Alias = t.Alias,
-                        CreatedAtUtc = t.CreatedAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                        ExpiresAtUtc = t.ExpiresAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-                    });
-                }
-            }
 
             if (state.AuthorizedDevices != null)
             {
                 foreach (AuthorizedDevice d in state.AuthorizedDevices.Values
                     .Where(d => d != null &&
-                        (string.Equals(d.InvitedBy, "putre", StringComparison.OrdinalIgnoreCase) ||
+                        (ProbationAndBlacklistLogic.IsAutonomousGateInvite(d.InvitedBy) ||
                          d.ProbationStage != ProbationStage.None))
                     .OrderBy(d => d.CreatedAtUtc))
                 {
