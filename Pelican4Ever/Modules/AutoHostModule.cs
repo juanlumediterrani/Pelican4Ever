@@ -34,6 +34,8 @@ namespace Pelican4Ever.Modules
         /// <summary>Lo pide el reinicio controlado: al volver al título, cerrar el juego en vez de recargar.</summary>
         private static bool exitProcessOnTitle;
 
+        private static DateTimeOffset? exitRequestedAtUtc;
+
         private static bool lockdownLogged;
 
         public string Name => "AutoHost";
@@ -69,10 +71,19 @@ namespace Pelican4Ever.Modules
             ResetTitleAttempt();
             attemptPending = true;
             if (exitProcessOnTitle)
-            {
-                context?.Monitor.Log("[AutoHost] Reinicio controlado: cerrando el juego para que el supervisor lo relance.", LogLevel.Warn);
-                Game1.quit = true;
-            }
+                RequestProcessExit("[AutoHost] Reinicio controlado: cerrando el juego para que el supervisor lo relance.", LogLevel.Warn);
+        }
+
+        private static void RequestProcessExit(string message, LogLevel level)
+        {
+            if (exitRequestedAtUtc == null)
+                context?.Monitor.Log(message, level);
+            exitRequestedAtUtc ??= DateTimeOffset.UtcNow;
+            Game1.quit = true;
+            // En servidor headless (Xvfb sin foco), CleanupReturningToTitle() deja multiplayerMode = 0
+            // y recarga pauseWhenOutOfFocus = true, por lo que Game1.Instance_Update retorna antes de
+            // comprobar `if (quit) Exit();`. Cerrar GameRunner directamente saca el bucle de MonoGame.
+            GameRunner.instance?.Exit();
         }
 
         private static void ResetTitleAttempt()
@@ -80,11 +91,31 @@ namespace Pelican4Ever.Modules
             titleTicks = 0;
             portOccupationLogged = false;
             portOccupant = null;
+            if (!exitProcessOnTitle)
+                exitRequestedAtUtc = null;
         }
 
         private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
-            if (context == null || !attemptPending || exitProcessOnTitle)
+            if (context == null)
+                return;
+
+            if (exitProcessOnTitle)
+            {
+                if (!Context.IsWorldReady)
+                {
+                    if (exitRequestedAtUtc == null)
+                        RequestProcessExit("[AutoHost] Reinicio controlado: cerrando el juego desde el título para que el supervisor lo relance.", LogLevel.Warn);
+                    else if (AutoHostLogic.ShouldForceProcessExit(exitRequestedAtUtc, DateTimeOffset.UtcNow))
+                    {
+                        context.Monitor.Log("[AutoHost] El bucle principal no cerró tras solicitar Exit(); terminando el proceso para que el supervisor lo relance.", LogLevel.Error);
+                        Environment.Exit(0);
+                    }
+                }
+                return;
+            }
+
+            if (!attemptPending)
                 return;
 
             if (context.IsLockdown)
@@ -136,8 +167,8 @@ namespace Pelican4Ever.Modules
                     LogLevel.Error);
                 if (portOccupant != null && portOccupant.Value.Pid == Environment.ProcessId && context.Config.RestartExitsProcess)
                 {
-                    context.Monitor.Log("[AutoHost] El puerto lo mantiene este mismo proceso (stopServer falló al volver al título); se cierra para que el supervisor lo relance limpio.", LogLevel.Error);
-                    Game1.quit = true;
+                    exitProcessOnTitle = true;
+                    RequestProcessExit("[AutoHost] El puerto lo mantiene este mismo proceso (stopServer falló al volver al título); se cierra para que el supervisor lo relance limpio.", LogLevel.Error);
                 }
                 return;
             }

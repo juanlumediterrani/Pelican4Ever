@@ -73,6 +73,9 @@ namespace Pelican4Ever.Core.Server
         /// <summary>Segundos máximos esperando a que el puerto UDP de juego se libere antes de rendirse.</summary>
         public const int PortWaitSeconds = 60;
 
+        /// <summary>Segundos tras pedir <c>Exit()</c> en el título antes de forzar la salida del proceso si MonoGame no cerró.</summary>
+        public const int ExitFallbackSeconds = 5;
+
         /// <summary>
         /// El juego fija el puerto UDP 24642 al alojar: cargar la partida con el puerto ocupado (otra
         /// instancia de Stardew o el propio proceso tras un <c>stopServer</c> fallido) acaba en
@@ -85,6 +88,17 @@ namespace Pelican4Ever.Core.Server
             if (portAvailable)
                 return PortGateDecision.Load;
             return waitedSeconds < maxWaitSeconds ? PortGateDecision.KeepWaiting : PortGateDecision.GiveUp;
+        }
+
+        /// <summary>
+        /// Determina si ya venció el margen tras solicitar el cierre limpio del proceso en la pantalla de título.
+        /// </summary>
+        public static bool ShouldForceProcessExit(DateTimeOffset? exitRequestedAtUtc, DateTimeOffset nowUtc, int graceSeconds = ExitFallbackSeconds)
+        {
+            if (!exitRequestedAtUtc.HasValue)
+                return false;
+            int clampedGrace = Math.Max(0, graceSeconds);
+            return (nowUtc - exitRequestedAtUtc.Value).TotalSeconds >= clampedGrace;
         }
     }
 }
