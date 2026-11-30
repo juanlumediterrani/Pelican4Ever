@@ -2415,6 +2415,14 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
     1. Ningún warp de otro jugador limpia o corrompe las criaturas locales; la XP de captura respeta el cupo diario y el rollover/NightHold no producen errores en logs SMAPI.
   * **Resolución:** Desglosada en los backlogs de verificación para mantener separado el trabajo de desarrollo: la batería de pruebas vivas ejecutables por agentes queda recogida en `LIVE-2404` ([live-agent-tests-backlog.md](live-agent-tests-backlog.md)) y las pruebas de sesión con jugadores humanos en `TEST-2404` ([test-users-tasks.md](test-users-tasks.md)).
 
+- [x] **TASK-2412: Desacoplar la colección individual del Insectario del build modificado de NITV (`NitvProgression.cs`)**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Análisis Técnico:**
+    - `NitvProgression` exigía `MobileCreatureDonationMenu`, `TryGetInsectariumDonated` e `IsInsectariumDonated`. Los dos métodos no son de NITV: los añadió el parche histórico `NatureInTheValley_BugFixes.patch` (commit `525b23a` de Pelican-4Ever, 2026-11-06) y pasaron al fork local al reconstruirlo desde un DLL ya parcheado. El menú móvil tampoco existe en el NITV 1.3.4 publicado.
+    - Con el NITV 1.3.4 publicado, `GetMenu(..., throwOnError: true)` abortaba el parche completo y el host arrancaba `Degraded` (bloqueo de `LIVE-2404` del 2026-11-30).
+  * **Resolución:** `NitvProgression` ya no depende de métodos concretos de NITV. Recorre el ensamblado y redirige al `modData` del jugador cada acceso a `GameLocation.modData` usado con la clave `NatureInTheValley/Donated/`. Usa el `Farmer` o el `GameStateQueryContext` del método cuando existe y, si no, el jugador local. Si el build trae los métodos auxiliares, también los redirige. El menú móvil es opcional. Si falta alguno de los accesos imprescindibles (menú de donación, recompensas y las dos GSQ) o aparece un acceso a `modData` no reconocido, no se aplica nada. Verificado fuera del juego con Harmony y el runtime 6.0.32 del juego: 17 métodos redirigidos con el NITV 1.3.4 compilado desde `8AwA8/Nature-In-The-Valley` y los 13 de antes con el build del fork (`00b1af57…`). En ambos, la GSQ de donación devuelve `true` para quien donó y `false` para otro jugador. Pendiente: repetir `LIVE-2404` con el NITV publicado.
+
 ---
 
 ### Épica 25: Resiliencia Operativa, Arranque Fail-Closed, Salud del Host y Contrato de Copias ([ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md))

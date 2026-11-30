@@ -36,6 +36,9 @@ Documentos relacionados: [despliegue/cliente.md](despliegue/cliente.md) (guía c
 | SH's Wild Animals In The Valley | `SmolHooman.WildAnimalsInTheValley` | 1.2.1 |
 | Pelican 4Ever NITV Compat | `Pelican4Ever.NITVCompat` | 1.0.0 |
 
+Nature In The Valley es la versión publicada por su autor, sin modificar. Pelican 4Ever no necesita
+un build propio de NITV.
+
 Los mods que el servidor **no** tiene instalados no se exigen. Los que tengas de más no se
 comprueban. El listado completo está en la tabla de esta misma guía.
 
