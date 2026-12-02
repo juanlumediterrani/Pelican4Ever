@@ -466,6 +466,21 @@ Tareas analizadas técnicamente contra el motor decompilado de **Stardew Valley 
     2. Sin `AutoHostSaveName`, el comportamiento actual no cambia (el módulo no se suscribe a eventos).
     3. `RestartExitsProcess` sin `AutoHostSaveName` es un error de configuración (test).
 
+- [x] **TASK-806: Servidor desatendido sin dibujado (`HeadlessRenderModule`), préstamos de renderizado y consola SMAPI**
+  * **Contexto:** En servidores sin GPU dedicada (AWS `m7i-flex.large` o instancias locales sobre `Xvfb` con `llvmpipe`) bajo `systemd`, el proceso quemaba núcleos enteros en dos tareas inútiles: el bucle de lectura de consola de SMAPI sobre `/dev/null` (`EOF` infinito, ~98–100 % CPU) y el bucle `Draw()` por software a 60 FPS (~94 % CPU en 2 vCPU; ~191 % CPU repartido en `llvmpipe-0..7` en la máquina local `PID 67308`, sumando ~313 % CPU total). Limitar los FPS (`Pelican-4Ever#4`) descartado porque frena `Update()` y a los NPCs.
+  * **Análisis Técnico:**
+    - `HeadlessRendering` (`true` por defecto en `ServerConfig`): cuando hay `AutoHostSaveName`, `HeadlessRenderModule` invoca `GameRunner.instance?.SuppressDraw()` en cada `UpdateTicked` manteniendo la simulación y la red a 60 Hz.
+    - `HostRenderPolicy.Decide` (Core, 100 % pura con tests en `HeadlessRenderTests`): dibuja únicamente en pantalla de título/carga (`WorldNotReady`), con `SaveGameMenu` abierto (`DrawRequiredMenu`, ya que `SaveGameMenu.update` no inicia `SaveGame.Save()` hasta que `draw()` fija `hasDrawn = true`), o mientras exista un préstamo vigente (`Lease`, 1–120 min por solicitante en `HostRenderLeaseRegistry`).
+    - Superficie de préstamos: `GET`/`POST /api/v1/host/render`, comando `p4e_render [status|<min>|off]`, sucesos `host.render.lease.granted`/`host.render.lease.released` y API de mod `PelicanApi` (`RequestRendering`, `ReleaseRendering`, `IsHostDrawing`). Las capturas `takeMapScreenshot` del puente de Voyager usan su propio `RenderTarget2D` y no requieren préstamo.
+    - Consola SMAPI bajo `systemd`: documentado `Mods/SMAPI-config.json` con `{ "ListenForConsoleInput": false }` en `docs/servidor-persistente.md`.
+    - **Nota de frontera con Stardew Voyager (`SV-137`):** en Pelican 4Ever `HostRenderPolicy` exige `AutoHostSaveName` no vacío (`Attended` en caso contrario) para no apagar la pantalla a un anfitrión humano. Las instancias de campaña o bancos de pruebas de Stardew Voyager que corren sin `AutoHostSaveName` aplican la misma supresión de dibujado y `SMAPI-config.json` desde `Dr4coVoyagerBridge` (`SV-137`), coordinándose con `PelicanApi` cuando ambos mods conviven.
+  * **Prioridad:** Alta
+  * **Criterios de Aceptación:**
+    1. Servidor desatendido con mundo cargado suprime `Draw` salvo en `SaveGameMenu` o préstamo activo (cubierto en `HeadlessRenderTests`).
+    2. `GET`/`POST /api/v1/host/render` documentados en `docs/host-api.md` y validados en `HostApiContractTests`.
+    3. Guía de CPU (`ListenForConsoleInput: false` y `HeadlessRendering`) documentada en `docs/servidor-persistente.md`.
+  * **Resolución:** Implementado en `dd3410e` (PR #5 `83cc3ba`).
+
 ---
 
 ### Épica 9: Anexos de Residencia (Minimapas Adquiribles)
