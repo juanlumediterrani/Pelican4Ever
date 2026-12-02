@@ -398,7 +398,7 @@ sudo systemctl start pelican4ever-vps
 | `Address already in use` | El UDP `24642` ya está ocupado: otra instancia de Stardew o un proceso previo | `sudo ss -lunp \| grep 24642` · `pgrep -af Stardew` · el módulo espera hasta 60 s y luego lo dice en el log |
 | «Configuración inválida» | Clave de `config.json` con valor no permitido | El log lista **todos** los errores; corrige y reinicia |
 | La API responde 401 | Token ausente, incorrecto o con el valor inseguro por defecto | `curl -H "Authorization: Bearer $TOKEN" ...`; cambia `AdminApiToken` |
-| La API no responde | `AdminApiPort <= 0`, token inseguro o partida no cargada | La API **solo** escucha con la partida cargada; mira el log |
+| La API no responde | `AdminApiPort = 0` (desactivada), token inseguro o partida no cargada | La API **solo** escucha con un puerto válido y la partida cargada; mira el log |
 | CPU al 100 % con la partida cargada | Dibujado por CPU activo | `HeadlessRendering: true` y `ListenForConsoleInput: false` en `SMAPI-config.json` |
 | Un cliente es expulsado al entrar | Versión del mod o del modpack distinta | El log del servidor dice el motivo exacto (`player.rejected`) |
 | La partida no carga al arrancar | `AutoHostSaveName` no coincide con la carpeta | El log dice `SaveMissing`; comprueba el nombre exacto de la carpeta en `Saves/` |

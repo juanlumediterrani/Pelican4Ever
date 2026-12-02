@@ -27,7 +27,8 @@ Para conectar clientes reales en paralelo en Linux sin interferir con el escrito
    - Directorios separados `/tmp/p4e-lab/cXX/{xdg,cache,mods}` (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
    - `DISPLAY=:98`, `LP_NUM_THREADS=1`, `SDL_AUDIODRIVER=dummy`, `ALSOFT_DRIVERS=null`.
    - **`mods/SMAPI-config.json` = `{"ListenForConsoleInput": false}`** y `stdin=subprocess.DEVNULL` (evita 100 % CPU leyendo EOF en bucle).
-   - En `cXX/mods/Pelican4Ever/config.json`: `"AutoHostSaveName": ""`, `"AdminApiPort": 0`, `"Modules": {"AdminApi": false}`.
+   - En `cXX/mods/Pelican4Ever/config.json`: `"AutoHostSaveName": ""`, `"AdminApiPort": 0`
+     (valor válido: desactiva la API del cliente) y `"Modules": {"AdminApi": false}`.
    - Lanzamiento: `"$GAME_PATH/StardewModdingAPI" --mods-path "/tmp/p4e-lab/cXX/mods"`.
 
 ---

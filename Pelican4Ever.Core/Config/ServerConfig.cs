@@ -486,8 +486,10 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(FirstAnnexPriceMultiplier)} no puede ser negativo.");
             if (SecondAnnexPriceMultiplier < 0)
                 errors.Add($"{nameof(SecondAnnexPriceMultiplier)} no puede ser negativo.");
-            if (AdminApiPort is < 1024 or > 65535)
-                errors.Add($"{nameof(AdminApiPort)} debe situarse entre 1024 y 65535.");
+            // 0 desactiva la API (AdminApiModule no abre el listener); cualquier otro valor debe ser un
+            // puerto no privilegiado válido. Los clientes sintéticos del banco de carga usan 0.
+            if (AdminApiPort != 0 && (AdminApiPort < 1024 || AdminApiPort > 65535))
+                errors.Add($"{nameof(AdminApiPort)} debe ser 0 (API desactivada) o situarse entre 1024 y 65535.");
             if (FestivalWindowStart >= FestivalWindowEnd || FestivalWindowEnd > 2550)
                 errors.Add($"La ventana de festival ({FestivalWindowStart}-{FestivalWindowEnd}) debe ser creciente y terminar como muy tarde a las 2550.");
             if (TravelingCartClosingTime is < 600 or > 2600)
