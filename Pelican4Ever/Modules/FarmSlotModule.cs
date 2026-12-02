@@ -4978,17 +4978,6 @@ namespace Pelican4Ever.Modules
                 prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_RequireLocation)),
                 criticality: PatchCriticality.Integrity);
 
-            // Parches anti-griefing en granjas ajenas: bloquear herramientas destructivas y cofres
-            PatchSafe(harmony, "Farmer.performBeginUsingTool",
-                AccessTools.Method(typeof(Farmer), "performBeginUsingTool"),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Farmer_PerformBeginUsingTool)),
-                criticality: PatchCriticality.Security);
-
-            PatchSafe(harmony, "Chest.checkForAction",
-                AccessTools.Method(typeof(StardewValley.Objects.Chest), nameof(StardewValley.Objects.Chest.checkForAction)),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_ChestCheckForAction)),
-                criticality: PatchCriticality.Security);
-
             // TASK-914: Protección e interacción de los letreros de anexo
             PatchSafe(harmony, "Sign.checkForAction",
                 AccessTools.Method(typeof(Sign), nameof(Sign.checkForAction)),
@@ -6748,70 +6737,6 @@ namespace Pelican4Ever.Modules
                 new Vector2(screenPos.X - (textSize.X / 2f), screenPos.Y - textSize.Y - 2),
                 textColor
             );
-        }
-
-        public static bool Prefix_Farmer_PerformBeginUsingTool(Farmer __instance)
-        {
-            if (__instance != Game1.player)
-                return true;
-
-            GameLocation? location = __instance.currentLocation;
-            Tool? tool = __instance.CurrentTool;
-
-            if (location != null && tool != null && LocationCullingLogic.IsPrivateFarmOrAnnex(location.NameOrUniqueName))
-            {
-                long? ownerId = location.GetFarmOwnerId();
-                if (ownerId.HasValue && !location.IsLocationResident(__instance.UniqueMultiplayerID))
-                {
-                    if (tool is Pickaxe or Axe or Hoe)
-                    {
-                        Game1.showRedMessage(I18n.Get("residence.no_permission_modify"));
-                        __instance.completelyStopAnimatingOrDoingAction();
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        public static bool Prefix_ToolBeginUsing(Tool __instance, GameLocation location, Farmer who)
-        {
-            if (who != Game1.player)
-                return true;
-
-            if (location != null && LocationCullingLogic.IsPrivateFarmOrAnnex(location.NameOrUniqueName))
-            {
-                long? ownerId = location.GetFarmOwnerId();
-                if (ownerId.HasValue && !location.IsLocationResident(who.UniqueMultiplayerID))
-                {
-                    if (__instance is Pickaxe or Axe or Hoe)
-                    {
-                        Game1.showRedMessage(I18n.Get("residence.no_permission_modify"));
-                        who.completelyStopAnimatingOrDoingAction();
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        public static bool Prefix_ChestCheckForAction(StardewValley.Objects.Chest __instance, Farmer who, bool justCheckingForActivity, ref bool __result)
-        {
-            if (justCheckingForActivity || who != Game1.player)
-                return true;
-
-            GameLocation? loc = __instance.Location ?? Game1.currentLocation;
-            if (loc != null && LocationCullingLogic.IsPrivateFarmOrAnnex(loc.NameOrUniqueName))
-            {
-                long? ownerId = loc.GetFarmOwnerId();
-                if (ownerId.HasValue && !loc.IsLocationResident(who.UniqueMultiplayerID))
-                {
-                    Game1.showRedMessage(I18n.Get("residence.chest_private"));
-                    __result = false;
-                    return false;
-                }
-            }
-            return true;
         }
 
         public static bool Prefix_SignCheckForAction(Sign __instance, Farmer who, bool justCheckingForActivity, ref bool __result)

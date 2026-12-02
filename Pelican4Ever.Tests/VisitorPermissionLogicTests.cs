@@ -232,5 +232,98 @@ namespace Pelican4Ever.Tests
                 isHomeLoadedAsCabin: true, isInventoryLocked: false,
                 "Pelican4Ever_Farm_03_Home", doors, localPlayerId: 1));
         }
+
+        [Fact]
+        public void CanEdit_RespectsAccessPolicyEvenWhenVisitorsCanEditIsTrue()
+        {
+            var door = new DoorAssignment
+            {
+                OwnerId = 10,
+                TenantId = 11,
+                Policy = AccessPolicy.Public,
+                VisitorsCanEdit = true,
+                Friends = new HashSet<long> { 20 }
+            };
+
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 20));
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 30));
+
+            door.Policy = AccessPolicy.Friends;
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 10));
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 11));
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 20));
+            Assert.False(VisitorPermissionLogic.CanEdit(door, 30));
+
+            door.Policy = AccessPolicy.Locked;
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 10));
+            Assert.True(VisitorPermissionLogic.CanEdit(door, 11));
+            Assert.False(VisitorPermissionLogic.CanEdit(door, 20));
+            Assert.False(VisitorPermissionLogic.CanEdit(door, 30));
+        }
+
+        [Fact]
+        public void CanEdit_WithReplicatedMetadata_UsesDoorWhenPresentAndFailsClosedWhenMissing()
+        {
+            var publicDoor = new DoorAssignment
+            {
+                OwnerId = 10,
+                Policy = AccessPolicy.Public,
+                VisitorsCanEdit = true
+            };
+            Assert.True(VisitorPermissionLogic.CanEdit(publicDoor, playerId: 20, replicatedOwnerId: 10, replicatedTenantId: null));
+
+            var friendsDoor = new DoorAssignment
+            {
+                OwnerId = 10,
+                Policy = AccessPolicy.Friends,
+                VisitorsCanEdit = true,
+                Friends = new HashSet<long> { 20 }
+            };
+            Assert.True(VisitorPermissionLogic.CanEdit(friendsDoor, playerId: 20, replicatedOwnerId: 10, replicatedTenantId: null));
+            Assert.False(VisitorPermissionLogic.CanEdit(friendsDoor, playerId: 30, replicatedOwnerId: 10, replicatedTenantId: null));
+
+            // Sin DoorAssignment sincronizado aún: modo cerrado por defecto sobre modData replicado
+            Assert.True(VisitorPermissionLogic.CanEdit(null, playerId: 10, replicatedOwnerId: 10, replicatedTenantId: 11));
+            Assert.True(VisitorPermissionLogic.CanEdit(null, playerId: 11, replicatedOwnerId: 10, replicatedTenantId: 11));
+            Assert.False(VisitorPermissionLogic.CanEdit(null, playerId: 20, replicatedOwnerId: 10, replicatedTenantId: 11));
+            Assert.False(VisitorPermissionLogic.CanEdit(null, playerId: 0, replicatedOwnerId: 10, replicatedTenantId: 11));
+
+            // Sin propietario tampoco en modData: permitido
+            Assert.True(VisitorPermissionLogic.CanEdit(null, playerId: 20, replicatedOwnerId: null, replicatedTenantId: null));
+            Assert.True(VisitorPermissionLogic.CanEdit(null, playerId: 20, replicatedOwnerId: 0, replicatedTenantId: null));
+        }
+
+        [Fact]
+        public void CanRetrieveOfflineFarmhandItems_BlocksStrangerWhenLockedEvenIfVisitorsCanEditIsTrue()
+        {
+            var door = new DoorAssignment
+            {
+                DoorId = "door_03",
+                FarmSlotId = "Pelican4Ever_Farm_03",
+                OwnerId = 30,
+                TenantId = 31,
+                Policy = AccessPolicy.Locked,
+                VisitorsCanEdit = true,
+                Friends = new HashSet<long> { 20 }
+            };
+            var doors = new Dictionary<string, DoorAssignment> { ["door_03"] = door };
+
+            Assert.False(VisitorPermissionLogic.CanRetrieveOfflineFarmhandItems(
+                isMainPlayer: false, isOnline: false, isUnclaimedFarmhand: false,
+                isHomeLoadedAsCabin: true, isInventoryLocked: false,
+                "Pelican4Ever_Farm_03_Home", doors, localPlayerId: 10));
+            Assert.False(VisitorPermissionLogic.CanRetrieveOfflineFarmhandItems(
+                isMainPlayer: false, isOnline: false, isUnclaimedFarmhand: false,
+                isHomeLoadedAsCabin: true, isInventoryLocked: false,
+                "Pelican4Ever_Farm_03_Home", doors, localPlayerId: 20));
+            Assert.True(VisitorPermissionLogic.CanRetrieveOfflineFarmhandItems(
+                isMainPlayer: false, isOnline: false, isUnclaimedFarmhand: false,
+                isHomeLoadedAsCabin: true, isInventoryLocked: false,
+                "Pelican4Ever_Farm_03_Home", doors, localPlayerId: 30));
+            Assert.True(VisitorPermissionLogic.CanRetrieveOfflineFarmhandItems(
+                isMainPlayer: false, isOnline: false, isUnclaimedFarmhand: false,
+                isHomeLoadedAsCabin: true, isInventoryLocked: false,
+                "Pelican4Ever_Farm_03_Home", doors, localPlayerId: 31));
+        }
     }
 }
