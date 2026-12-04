@@ -63,6 +63,7 @@
     "SmolHooman.WildAnimalsInTheValley"
   ],
   "FarmSlotCount": 16,
+  "DoorSlotOverrides": {},
   "MaxConcurrentPlayers": 16,
   "AdmissionQueueCapacity": 16,
   "ReconnectGraceMinutes": 5,

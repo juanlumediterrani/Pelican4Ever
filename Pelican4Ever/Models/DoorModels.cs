@@ -147,5 +147,8 @@ namespace Pelican4Ever.Models
 
         /// <summary>Si las vagonetas omiten el requisito de la Sala de Calderas en el servidor.</summary>
         public bool BypassMinecartUnlockRequirement { get; set; }
+
+        /// <summary>Reasignación de portales del host (v0.5.8), para que el cliente use el mismo catálogo efectivo.</summary>
+        public Dictionary<string, string> DoorSlotOverrides { get; set; } = new();
     }
 }

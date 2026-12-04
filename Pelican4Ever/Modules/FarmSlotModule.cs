@@ -57,6 +57,12 @@ namespace Pelican4Ever.Modules
         private static string slotDataSignature = string.Empty;
         public static List<DoorModel> RegisteredDoors { get; private set; } = new();
 
+        /// <summary>Catálogo tal como viene en <c>doors.json</c>, antes de aplicar <c>DoorSlotOverrides</c>.</summary>
+        private static List<DoorModel> catalogDoors = new();
+
+        /// <summary>Firma de la reasignación aplicada a <see cref="RegisteredDoors"/> (vacía = catálogo original).</summary>
+        private static string appliedOverridesSignature = string.Empty;
+
         public string Name => "FarmSlot";
 
         public ModuleSide Side => ModuleSide.Both;
@@ -110,8 +116,10 @@ namespace Pelican4Ever.Modules
                     var validDoors = FilterValidDoors(rawDoors, (doorId, err) =>
                         context.Monitor.Log($"[FarmSlotModule] Error en puerta '{doorId}': {err}", LogLevel.Error));
 
+                    catalogDoors = validDoors;
                     RegisteredDoors = validDoors;
                     context.Monitor.Log($"[FarmSlotModule] {RegisteredDoors.Count} residencias/puertas válidas cargadas desde assets/doors.json.", LogLevel.Info);
+                    ApplyDoorSlotOverrides(context.Config.DoorSlotOverrides);
                 }
                 catch (Exception ex)
                 {
@@ -1731,6 +1739,16 @@ namespace Pelican4Ever.Modules
                     foreach (DoorModel d in RegisteredDoors)
                         catalogSlots.TryAdd(d.DoorId, d.DefaultSlotId);
 
+                    // v0.5.8: si el servidor reasignó portales, el reclamo viaja con su residencia antes de normalizar;
+                    // si no, la normalización lo liberaría por no coincidir con el catálogo.
+                    Dictionary<string, string> movedClaims = DoorSlotRemapLogic.RekeyClaims(context.WorldState, catalogSlots);
+                    if (movedClaims.Count > 0)
+                    {
+                        context.Monitor.Log(
+                            $"[FarmSlotModule] Reclamos trasladados con su residencia al portal reasignado: {string.Join(", ", movedClaims.Select(kv => $"{kv.Key}→{kv.Value}"))}.",
+                            LogLevel.Info);
+                    }
+
                     List<string> released = context.WorldState.NormalizeDoorAssignments(catalogSlots);
                     if (released.Count > 0)
                     {
@@ -1894,6 +1912,60 @@ namespace Pelican4Ever.Modules
         /// Reconstruye Data/Locations si cambió el tipo de alguna residencia o se adquirió un anexo:
         /// cada hueco y anexo toma peces, forraje y mapa del estado vigente al pedirse el asset.
         /// </summary>
+        /// <summary>
+        /// Reconstruye <see cref="RegisteredDoors"/> con la reasignación de portales (v0.5.8). Todo el módulo pregunta
+        /// a esta lista qué residencia hay detrás de cada portal, así que aplicarla aquí basta para que entradas,
+        /// salidas, buzones y catálogo sigan la misma tabla. Devuelve si cambió el catálogo efectivo.
+        /// </summary>
+        public static bool ApplyDoorSlotOverrides(IReadOnlyDictionary<string, string>? overrides)
+        {
+            if (context == null || catalogDoors.Count == 0) return false;
+
+            string signature = DoorSlotRemapLogic.Signature(overrides);
+            if (signature == appliedOverridesSignature) return false;
+
+            var catalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DoorModel d in catalogDoors)
+                catalog.TryAdd(d.DoorId, d.DefaultSlotId);
+
+            int slotCount = context.Config.FarmSlotCount;
+            var locationByDoor = catalogDoors.ToDictionary(d => d.DoorId, d => d.LocationName, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> effective = DoorSlotRemapLogic.Apply(
+                catalog,
+                overrides,
+                doorId => locationByDoor.TryGetValue(doorId, out string? loc)
+                    && HostPlazaLayout.Find(string.IsNullOrWhiteSpace(loc) ? HostPlazaLayout.HostFarm : loc, slotCount) != null,
+                out List<string> errors);
+
+            if (errors.Count > 0)
+            {
+                foreach (string err in errors)
+                    context.Monitor.Log($"[FarmSlotModule] DoorSlotOverrides ignorado: {err}", LogLevel.Error);
+                signature = string.Empty;
+            }
+
+            RegisteredDoors = catalogDoors
+                .Select(d => new DoorModel
+                {
+                    DoorId = d.DoorId,
+                    LocationName = d.LocationName,
+                    TownTileX = d.TownTileX,
+                    TownTileY = d.TownTileY,
+                    MailboxTileX = d.MailboxTileX,
+                    MailboxTileY = d.MailboxTileY,
+                    Edge = d.Edge,
+                    DefaultSlotId = effective.TryGetValue(d.DoorId, out string? slot) ? slot : d.DefaultSlotId,
+                    Description = d.Description
+                })
+                .ToList();
+
+            bool changed = signature != appliedOverridesSignature;
+            appliedOverridesSignature = signature;
+            if (changed && signature.Length > 0)
+                context.Monitor.Log($"[FarmSlotModule] Portales reasignados por el servidor: {signature}.", LogLevel.Info);
+            return changed;
+        }
+
         public static void RefreshSlotLocationData()
         {
             if (context == null) return;
@@ -1907,7 +1979,7 @@ namespace Pelican4Ever.Modules
                 .Select(a => $"{a.AnnexId}={a.TemplateId}:{a.Side}")
                 .OrderBy(entry => entry, StringComparer.Ordinal));
             string bypassMc = context.Config.BypassMinecartUnlockRequirement ? "1" : "0";
-            string signature = $"{slotCount}:{bridges}:{bypassMc}|{doorSig}|{annexSig}";
+            string signature = $"{slotCount}:{bridges}:{bypassMc}|{doorSig}|{annexSig}|{appliedOverridesSignature}";
             if (signature == slotDataSignature) return;
 
             slotDataSignature = signature;
@@ -3812,6 +3884,10 @@ namespace Pelican4Ever.Modules
                         if (payload.FarmSlotCount > 0)
                             context.Config.FarmSlotCount = payload.FarmSlotCount;
                         context.Config.BypassMinecartUnlockRequirement = payload.BypassMinecartUnlockRequirement;
+                        // El cliente adopta la reasignación de portales del host; RefreshSlotLocationData recarga los
+                        // mapas porque la firma incluye la tabla aplicada.
+                        context.Config.DoorSlotOverrides = payload.DoorSlotOverrides ?? new();
+                        ApplyDoorSlotOverrides(context.Config.DoorSlotOverrides);
                     }
 
                     context.WorldState.Doors.Clear();
@@ -3920,7 +3996,8 @@ namespace Pelican4Ever.Modules
                 Annexes = new Dictionary<string, AnnexAssignment>(context.WorldState.Annexes),
                 Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
                 FarmSlotCount = context.Config.FarmSlotCount,
-                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement
+                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
+                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new())
             };
 
             context.Helper.Multiplayer.SendMessage(
@@ -3940,7 +4017,8 @@ namespace Pelican4Ever.Modules
                 Annexes = new Dictionary<string, AnnexAssignment>(context.WorldState.Annexes),
                 Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
                 FarmSlotCount = context.Config.FarmSlotCount,
-                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement
+                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
+                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new())
             };
 
             context.Helper.Multiplayer.SendMessage(

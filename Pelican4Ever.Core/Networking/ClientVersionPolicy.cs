@@ -103,8 +103,13 @@ namespace Pelican4Ever.Core.Networking
         /// <c>ClientSecurityModule.cs</c> / <c>DeviceEnrollmentLogic.cs</c> (<c>7344f01</c>) y en
         /// <c>MailOrderLogic.cs</c> / <c>MailOrderModule.cs</c> / <c>MailOrderClintService.cs</c>.
         /// </para>
+        /// <para>
+        /// <b>Cálculo v0.5.8 (base 0.5.7):</b> elevada a <c>0.5.8</c> porque <c>SyncDoorsPayload</c> lleva la
+        /// reasignación de portales (<c>DoorSlotOverrides</c>) y el cliente reconstruye con ella su catálogo de puertas.
+        /// Un cliente anterior la ignoraría: entraría a una residencia por un portal y saldría por otro.
+        /// </para>
         /// </summary>
-        public static readonly SemVer MinCompatibleClientVersion = new(0, 5, 5);
+        public static readonly SemVer MinCompatibleClientVersion = new(0, 5, 8);
 
         private static readonly HashSet<string> HostOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
         {

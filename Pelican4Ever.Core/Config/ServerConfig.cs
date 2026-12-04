@@ -219,6 +219,13 @@ namespace Pelican4Ever.Core.Config
         /// <summary>Número de huecos de granja (= puertas reclamables) declarados en Data/Locations (1..16, 32 o 64).</summary>
         public int FarmSlotCount { get; set; } = 4;
 
+        /// <summary>
+        /// Reasignación de portales a residencias (<c>DoorId → SlotId</c>, v0.5.8). La residencia no se mueve: solo
+        /// cambia el portal que lleva a ella. El host la envía a los clientes; si es inválida se ignora entera y se avisa.
+        /// Ejemplo: <c>{"Farm_Portal_05": "Pelican4Ever_Farm_01", "Farm_Portal_01": "Pelican4Ever_Farm_05"}</c>.
+        /// </summary>
+        public Dictionary<string, string> DoorSlotOverrides { get; set; } = new();
+
         /// <summary>Máximo de jugadores simultáneos (clientes, sin contar al host) admitidos en partida (1..16).</summary>
         public int MaxConcurrentPlayers { get; set; } = 16;
 
