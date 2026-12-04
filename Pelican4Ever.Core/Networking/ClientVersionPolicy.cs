@@ -108,6 +108,12 @@ namespace Pelican4Ever.Core.Networking
         /// reasignación de portales (<c>DoorSlotOverrides</c>) y el cliente reconstruye con ella su catálogo de puertas.
         /// Un cliente anterior la ignoraría: entraría a una residencia por un portal y saldría por otro.
         /// </para>
+        /// <para>
+        /// <b>Cálculo v0.5.9 (base 0.5.8):</b> se mantiene en <c>0.5.8</c>. Exenciones auditadas
+        /// (<c>--audit-safe</c>): <c>FarmSlotModule.cs</c> solo extrae <c>ComposeHostFarmMap</c> / <c>ComposeBridgeMap</c> /
+        /// <c>FilterValidDoors</c> sin cambio de comportamiento (TASK-2801) y <c>ClientSecurityModule.cs</c> solo cambia el
+        /// diálogo local que ve el cliente rechazado (muestra la huella de #pelican-gate); ninguno toca protocolo ni reglas.
+        /// </para>
         /// </summary>
         public static readonly SemVer MinCompatibleClientVersion = new(0, 5, 8);
 
