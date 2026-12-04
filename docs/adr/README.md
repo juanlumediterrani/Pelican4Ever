@@ -20,6 +20,7 @@ por otro ADR. La tabla es el índice; el detalle está en cada fichero.
 | `0011` *(reservado)* | Concurrencia ampliada v0.6 (`0011-extended-concurrency-interest-management.md` en rama `feat/v0.6-extended-concurrency`) | Propuesto (otra rama) | 2026-11-15 |
 | [0012](0012-client-version-compatibility-and-branching.md) | Mod único con suelo `MinCompatibleClientVersion` desacoplado, regla normativa de subida y flujo de ramas cortas sobre `main` | Aceptado (amplía el punto 1 de 0004) | 2026-11-23 |
 | [0013](0013-fail-closed-health-and-backup-contract.md) · [EN](0013-fail-closed-health-and-backup-contract.en.md) · [中文](0013-fail-closed-health-and-backup-contract.zh-CN.md) | Arranque *fail-closed*, salud del host (`/health` + watchdog) y contrato de copias con Putre *(antes ADR-0010)* | Propuesto | 2026-11-16 |
+| [0014](0014-coresidencia-propiedad-compartida-y-progreso-individual.md) | Co-residencia: casa, muebles, edificios, animales y mascotas compartidos entre Propietario e Inquilino; resto del progreso individual | Aceptado (amplía 0010) | 2026-12-04 |
 
 ## Cómo leerlos
 

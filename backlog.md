@@ -2232,7 +2232,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
    - **Conflicto 2 — Camas interiores (`ResidenceInteriorLogic`) y mejoras compartidas de la casa (`HouseUpgradeLevel` / `_Cellar`):** El layout base (`Pelican4Ever_Farm_XX_Home`) solo coloca una cama en `(9, 8)` y la mejora vanilla de Robin depende de `farmer.daysUntilHouseUpgrade` del dueño del `Cabin`. **Solución:** garantizar dos plazas de cama en `Pelican4Ever_Farm_XX_Home` con puntos de despertar diferenciados en `Prefix_ApplyWakeUpPosition` para Propietario e Inquilino, y sincronizar el nivel de mejora y el acceso a `_Cellar` sobre la estructura compartida de `Pelican4Ever_Farm_XX_Home` evitando dobles encargos simultáneos.
    - **Conflicto 3 — Culling de red (`LocationCullingLogic.ShouldKeepActive`):** Si el Propietario está desconectado y solo el Inquilino está conectado, las ubicaciones de la residencia deben permanecer activas. **Solución:** evaluar `ShouldKeepActive` con ambos IDs (`OwnerId` o `TenantId`).
    - **Conflicto 4 — Concurrencia en menús de Construcción y Animales (presencial y por buzón):** Ambos residentes pueden abrir Robin, el Mago o Marnie simultáneamente o encargar entregas diferidas a las `12:00`. **Solución:** sincronizar `PendingBuildingOrder` y `PendingAnimalOrder` de la residencia compartida a ambos residentes en `MailOrderModule.BroadcastOrdersSync`, impedir dos `PendingBuildingOrder` con `IsUpgrade == true` sobre el mismo edificio, y aplicar validación atómica en el Host para huella y `Postfix_AnimalHouse_IsFull` (`animalsThatLiveHere.Count + pendingInTransit`).
-   - **Conflicto 5 — Adopción de mascotas (`ClientPetAdoptionModule`):** `ResolveSlotOwnerId` asume actualmente un único `OwnerId` por parcela. **Solución:** permitir que cada residente (`OwnerId` o `TenantId`) pueda poseer su propio `PetBowl` asignado en la finca compartida y adoptar su mascota en Marnie.
+   - **Conflicto 5 — Adopción de mascotas (`ClientPetAdoptionModule`)** *(regla sustituida por [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md): las mascotas son de la residencia; ver `TASK-2902`)*: `ResolveSlotOwnerId` asume actualmente un único `OwnerId` por parcela. **Solución:** permitir que cada residente (`OwnerId` o `TenantId`) pueda poseer su propio `PetBowl` asignado en la finca compartida y adoptar su mascota en Marnie.
    - **Conflicto 6 — Cueva privada (`_Cave`), Invernadero (`_Greenhouse`) y Anexos (`AnnexPurchaseLogic`):** Extender las comprobaciones de `ModDataKeys.OwnerId` / `IsOwnedByPlayer` a `IsResident` para que ambos residentes compartan la cueva, el invernadero y la construcción/gestión de animales en todos los anexos de `ResidenceSlotId`.
    - **Conflicto 7 — Aislamiento de paquetes postales y protocolo de expulsión/mudanza segura:** Los cofres de pedido (`Pelican4Ever/MailPackageOwnerId`) continúan bloqueados exclusivamente para su comprador `order.PlayerId` antes de `VisitorGuardModule`. Si un inquilino es expulsado o abandona la residencia (online u offline), se le evacua al puente exterior si la puerta es `Locked`, se limpia su `LastSleepLocation` residencial para evitar que despierte encerrado y se redirigen sus `PendingMailItemOrder` pendientes para que ningún objeto o herramienta quede atrapado.
    - **Conflicto 8 — Liberación de parcela por el Propietario con inquilino activo:** Al liberar voluntariamente la residencia existiendo un `TenantId` activo, traspasar automáticamente la titularidad (`OwnerId = TenantId; TenantId = null`) para preservar la finca, edificios y animales compartidos del co-residente.
@@ -2748,3 +2748,67 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Prioridad:** Baja (P3)
   * **Dependencias:** `TASK-2801`.
   * **Descripción:** Elegir entre carga directa del TMX retocado o parche diferencial sobre el mapa generado ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md) §6); si cambia la generación de mapas de [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md) / [ADR-0009](docs/adr/0009-annex-vanilla-composition.md), redactar un ADR `0014+`.
+
+---
+
+### Épica 29 (v0.5.10): Ajustes de Co-Residencia — Muebles, Mascotas y Propiedad Compartida ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md))
+
+> **Objetivo:** Cerrar los huecos detectados en la prueba con dos jugadores reales del 2026-12-04. El inquilinato funciona, pero el inquilino debe poder recolocar los muebles de la casa y las mascotas pasan a ser de la residencia. El resto de la matriz de [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) se verifica sin cambiar la regla: animales y edificios compartidos, progreso individual.
+
+- [ ] **TASK-2901: El inquilino recoloca muebles y objetos de la casa; el mod deja de deshacer colocaciones**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Hallazgo (auditoría 2026-12-04):** Vanilla no restringe los muebles por dueño (`Furniture.canBeRemoved`, `GameLocation.LowPriorityLeftClick`), y `VisitorPermissionLogic.CanEdit` ya trata al `TenantId` como residente. Sin embargo, `FarmSlotModule.CleanAndArrangeResidenceInterior` se ejecuta en cada `Warped` a `_Home` (también en clientes), en `OnButtonPressed` junto a la puerta y al hidratar la casa. Con `upgradeLevel <= 0`, `RepositionResidenceFurniture` devuelve a su sitio de fábrica todo mueble que `ResidenceInteriorLogic.IsMisplacedStarterFurniture` reconoce **por nombre** (`Table`, `Chair`, `TV`, `Bed`, `Plant`) en ciertas casillas o rotaciones.
+  * **Descripción:**
+    - Reproducir en vivo con propietario e inquilino: recoger, colocar, rotar y mover muebles (incluidas camas, alfombras y objetos de pared) en `_Home` sin mejorar y mejorada. Confirmar si el bloqueo del inquilino es la reordenación al entrar o algo más (por ejemplo, el `DoorAssignment` sincronizado en el cliente sin `TenantId`).
+    - Ejecutar la reordenación de muebles de inicio una sola vez por residencia, solo en el host, al crear o reparar el interior, con una marca en el `modData` de la casa ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) §3). Quitarla de `Warped` y de `OnButtonPressed`.
+    - Mantener `EnsureTenantBed` y `RefreshResidenceFurnitureDrawPositions`, que no mueven muebles ya colocados.
+    - Si la causa es la guarda (`VisitorGuardModule.IsRestricted` con `DoorAssignment` incompleto en el cliente), corregir la sincronización y cubrir el caso con pruebas.
+  * **Criterios de aceptación:**
+    1. El inquilino recoge, coloca, rota y mueve cualquier mueble u objeto de `_Home`, y el cambio persiste tras salir y volver a entrar, reconectar y pasar el rollover.
+    2. Lo mismo vale para el propietario: ningún mueble colocado por un residente vuelve solo a su sitio de fábrica.
+    3. Un visitante sin `VisitorsCanEdit` sigue sin poder recoger ni colocar muebles.
+    4. Prueba en `Pelican4Ever.Tests` que fije que la reordenación de inicio solo aplica a un interior sin marcar.
+  * **Implementado (2026-12-04, pendiente de prueba en vivo):** Confirmado que el cliente recibe el `DoorAssignment` completo con `TenantId` (`SyncDoorsPayload`), así que la guarda no era la causa. `CleanAndArrangeResidenceInterior` solo ordena en el host, con la casa sin mejorar y sin la marca `Pelican4Ever.StarterFurnitureArranged`. Después escribe la marca (`ResidenceInteriorLogic.ShouldArrangeStarterInterior`). `EnsureTenantBed` añade la cama una vez por inquilino (marca `Pelican4Ever.TenantBedFor`, `DecideTenantBed`), para no duplicarla si un residente la recoge para moverla. El inquilino despierta en la cama de adulto que no es la del propietario, esté donde esté. Si no hay ninguna, despierta en `(7, 8)`. Las casas ya existentes se ordenan una última vez al cargar con esta versión. Tests en `CoResidenceSharingTests`.
+
+- [ ] **TASK-2902: Mascotas de la residencia — el inquilino puede adoptar y ambos comparten las mascotas**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Hallazgo (auditoría 2026-12-04):** `ClientPetAdoptionModule` resuelve el dueño de la granja solo con `DoorAssignment.OwnerId` / `AnnexAssignment.OwnerId` (`ResolveSlotOwnerId` y el cálculo previo a `CanTriggerAdoptionEvent`), y `PetAdoptionLogic.CanTriggerAdoptionEvent` exige `playerId == currentSlotOwnerId`. El inquilino nunca dispara la adopción, aunque `TASK-2307` lo daba por cerrado. `GetOwnLocations` también excluye los anexos del inquilino (`annex.OwnerId == me`).
+  * **Descripción:**
+    - Sustituir la comparación con `OwnerId` por `IsResident` (o por `GetFarmOwnerId` / `GetFarmTenantId` replicados) en la adopción y en la búsqueda de cuencos y ubicaciones propias.
+    - Vincular la mascota a la residencia (`FarmSlotId` y cuenco). `OwnerPlayerId` queda como registro de quién la adoptó.
+    - Al terminar el inquilinato (marcha o expulsión), la mascota se queda en la residencia. Con el traspaso de titularidad de `TASK-2308` no cambia de casa.
+  * **Criterios de aceptación:**
+    1. Si el inquilino construye un `PetBowl` (o lo construye el propietario y aún no hay mascota), la visita de Marnie le llega al inquilino y la adopción queda vinculada a la residencia.
+    2. Ambos residentes pueden acariciar, dar agua y renombrar mascotas, y verlas en su `AnimalPage`.
+    3. Expulsar o despedir al inquilino no se lleva ni duplica la mascota.
+    4. Pruebas en `Pelican4Ever.Tests` para `CanTriggerAdoptionEvent` con propietario, inquilino y visitante.
+  * **Implementado (2026-12-04, pendiente de prueba en vivo):** La adopción usa `PetAdoptionLogic.ResolveAdoptionSlotOwner`, que trata como dueño al propietario o al inquilino. En un anexo, resuelve la puerta de su residencia. `GetOwnLocations` incluye todos los anexos de la residencia. Además se corrige un fallo grave que encontró la auditoría: `RemoveForeignPetsFromOwnLocations` borraba en cada cliente toda mascota que no fuera la propia, y ese borrado se replica al host. El cliente del inquilino habría borrado la mascota del propietario y al revés. Ahora solo retira las mascotas cuya casa (`homeLocationName`) está fuera de la residencia (`IsForeignPetForResidence`). Por eso la mascota de un ex-inquilino se queda en la casa. **Limitación:** el registro de adopción sigue siendo uno por jugador. Un ex-inquilino conserva su registro `Adopted` y no puede adoptar otra mascota en su nueva casa hasta que se resuelva en una tarea aparte. Tests en `CoResidenceSharingTests`. **Compatibilidad:** un cliente 0.5.9 seguiría reordenando muebles y borrando la mascota del otro residente, así que la release que incluya esto debe subir `MinCompatibleClientVersion` a `0.5.10` ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md), Consecuencias).
+
+- [ ] **TASK-2903: Verificar animales de granja compartidos (comprar, vender, mudar)**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** `Postfix_AnimalPage_FindAnimals` usa `IsOwnedByPlayer`, que ya acepta `IsResident`. `AnimalQueryMenu` vanilla no restringe la venta por `ownerID`, y el dinero va a la cartera de quien vende (`Game1.player.Money`). La regla de [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) ya se cumple en código. Falta confirmarlo en vivo.
+  * **Descripción:** Comprobar en vivo con propietario e inquilino la compra en Marnie (presencial y por buzón) hacia establos de la parcela y de los anexos, la venta desde `AnimalQueryMenu` y la mudanza entre edificios. Comprobar también que dos pedidos simultáneos por buzón no superan la capacidad. Corregir lo que falle.
+  * **Criterios de aceptación:**
+    1. Ambos residentes ven todos los animales de la residencia y sus anexos en `AnimalPage`.
+    2. Cualquiera de los dos compra, vende y muda animales, y la venta abona el dinero a quien vende.
+
+- [ ] **TASK-2904: Verificar construcción compartida (construir, mejorar, mover, pintar y demoler)**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** `IsOwnedByPlayer`, `ConstructionLocationFilter` y los permisos de `TASK-2306` tratan al inquilino como titular. Las pruebas interactivas `TEST-2310` ([`test-users-tasks.md`](test-users-tasks.md)) y `LIVE-2310` ([`live-agent-tests-backlog.md`](live-agent-tests-backlog.md)) siguen abiertas.
+  * **Descripción:** Ejecutar `TEST-2310` con dos jugadores: el inquilino construye, mejora, mueve, pinta y demuele en la parcela y en sus anexos, en Robin y en el Mago (presencial y por buzón). Corregir lo que falle y cerrar `TEST-2310`.
+  * **Criterios de aceptación:**
+    1. El inquilino hace todo lo que hace el propietario en Robin y el Mago sobre la residencia compartida.
+    2. Un pedido de obra de un residente aparece en los pedidos en curso del otro y bloquea el solapamiento.
+
+- [ ] **TASK-2905: Verificar el progreso individual entre co-residentes**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** Relaciones, habilidades, recetas, cartera y correo son por jugador en vanilla o por diseño del mod (`TASK-2308`). El ascensor es personal ([ADR-0008](docs/adr/0008-skill-economy-rebalance.md)). Desde 0.5.9, la ficha del jugador muestra su propio piso de mina y sus propias ganancias (`EconomyModule`).
+  * **Descripción:** Con propietario e inquilino, comprobar en vivo que relaciones con NPC, habilidades y XP, recetas, cartera, `Shipping Bin`, correo, paquetes, piso de mina, ascensor y colección del Insectario son independientes. Registrar como tarea nueva cualquier fuga.
+  * **Criterios de aceptación:**
+    1. Ninguno de esos valores cambia en un residente por lo que haga el otro.
+    2. La ficha del jugador (`SkillsPage`, `InventoryPage`) muestra a cada uno sus propios valores.
