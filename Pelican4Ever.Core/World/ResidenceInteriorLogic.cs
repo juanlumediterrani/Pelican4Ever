@@ -103,5 +103,31 @@ namespace Pelican4Ever.Core.World
             // Pasillo directo desde la puerta (3, 11) hacia arriba (3, 7..11)
             return tileX == 3 && tileY >= 7 && tileY <= 11;
         }
+
+        /// <summary>Marca en el <c>modData</c> de <c>_Home</c>: el mobiliario de inicio ya se ordenó (ADR-0014 §3).</summary>
+        public const string StarterArrangedModDataKey = "Pelican4Ever.StarterFurnitureArranged";
+
+        /// <summary>Marca en el <c>modData</c> de <c>_Home</c>: id del inquilino para el que ya se puso su cama.</summary>
+        public const string TenantBedForModDataKey = "Pelican4Ever.TenantBedFor";
+
+        /// <summary>
+        /// El mobiliario de inicio se ordena una sola vez por residencia, en el host y con la casa sin mejorar.
+        /// Repetirlo al entrar deshacía las colocaciones de los residentes (TASK-2901).
+        /// </summary>
+        public static bool ShouldArrangeStarterInterior(bool isHost, int upgradeLevel, string? arrangedMarker) =>
+            isHost && upgradeLevel <= 0 && string.IsNullOrEmpty(arrangedMarker);
+
+        /// <summary>
+        /// La cama del inquilino se coloca una vez por inquilino. Si un residente la recoge para moverla,
+        /// no se vuelve a crear otra (evita duplicarla).
+        /// </summary>
+        public static (bool AddBed, bool WriteMarker) DecideTenantBed(bool isHost, long? tenantId, string? tenantBedMarker, int bedCount)
+        {
+            if (!isHost || !tenantId.HasValue || tenantId.Value == 0)
+                return (false, false);
+            if (string.Equals(tenantBedMarker, tenantId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                return (false, false);
+            return (bedCount < 2, true);
+        }
     }
 }

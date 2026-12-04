@@ -428,13 +428,21 @@ namespace Pelican4Ever.Modules
                 return;
 
             bool ownPetSeen = false;
+            // ADR-0014 / TASK-2902: la residencia comparte mascotas; solo se retiran las que viven en otra parte.
+            // Antes se retiraba todo lo que no fuera la mascota propia y el cliente del inquilino borraba la del
+            // propietario (y al revés): quitar un personaje en el cliente se replica al anfitrión.
+            List<string> residenceLocationNames = locations.Select(l => l.NameOrUniqueName).ToList();
             foreach (GameLocation location in locations)
             {
                 if (adopted && location.characters.OfType<Pet>().Any(p => p.petId.Value == ownGuid))
                     ownPetSeen = true;
 
                 foreach (Pet pet in location.characters.OfType<Pet>()
-                             .Where(p => p.petId.Value != ownGuid && !ReferenceEquals(p, activePetPreview))
+                             .Where(p => PetAdoptionLogic.IsForeignPetForResidence(
+                                 isOwnPet: adopted && p.petId.Value == ownGuid,
+                                 isAdoptionPreview: ReferenceEquals(p, activePetPreview),
+                                 p.homeLocationName.Value,
+                                 residenceLocationNames))
                              .ToList())
                 {
                     location.characters.Remove(pet);
@@ -625,10 +633,10 @@ namespace Pelican4Ever.Modules
             if (Game1.getLocationFromName(residence) is GameLocation main)
                 yield return main;
 
+            // ADR-0014: los anexos son de la residencia, también para el inquilino.
             foreach (AnnexAssignment annex in context.WorldState.GetAnnexesForResidence(residence))
             {
-                if (annex.OwnerId == me
-                    && !string.IsNullOrWhiteSpace(annex.AnnexId)
+                if (!string.IsNullOrWhiteSpace(annex.AnnexId)
                     && Game1.getLocationFromName(annex.AnnexId) is GameLocation annexLocation)
                 {
                     yield return annexLocation;
@@ -879,9 +887,16 @@ namespace Pelican4Ever.Modules
             long ownerId = 0;
             var assignment = context.WorldState?.Doors.Values.FirstOrDefault(d => string.Equals(d.FarmSlotId, currentMap, StringComparison.OrdinalIgnoreCase));
             AnnexAssignment? annex = context.WorldState?.FindAnnexById(currentMap);
+            // ADR-0014 / TASK-2902: las mascotas son de la residencia; el inquilino también puede adoptar.
+            if (assignment == null && annex != null && !string.IsNullOrWhiteSpace(annex.ResidenceSlotId))
+            {
+                assignment = context.WorldState?.Doors.Values.FirstOrDefault(d =>
+                    string.Equals(d.FarmSlotId, annex.ResidenceSlotId, StringComparison.OrdinalIgnoreCase));
+            }
+
             if (assignment != null)
             {
-                ownerId = assignment.OwnerId;
+                ownerId = PetAdoptionLogic.ResolveAdoptionSlotOwner(playerId, assignment.OwnerId, assignment.TenantId);
             }
             else if (annex != null)
             {
@@ -889,7 +904,7 @@ namespace Pelican4Ever.Modules
             }
             else if (farm.modData.TryGetValue("Pelican4Ever.OwnerId", out string? ownerStr) && long.TryParse(ownerStr, out long parsedOwner))
             {
-                ownerId = parsedOwner;
+                ownerId = PetAdoptionLogic.ResolveAdoptionSlotOwner(playerId, parsedOwner, farm.GetFarmTenantId());
             }
             else if (Context.IsMainPlayer
                 && string.Equals(farm.NameOrUniqueName, "Farm", StringComparison.OrdinalIgnoreCase))

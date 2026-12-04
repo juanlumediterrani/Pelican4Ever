@@ -6603,9 +6603,21 @@ namespace Pelican4Ever.Modules
 
                             who.currentLocation = farmHouse;
                             bool isTenantWake = assignment != null && assignment.TenantId == who.UniqueMultiplayerID;
-                            Point bedSpot = isTenantWake
-                                ? new Point(ResidenceInteriorLogic.TenantBedPlacement.TargetX, ResidenceInteriorLogic.TenantBedPlacement.TargetY)
-                                : farmHouse.GetPlayerBedSpot();
+                            // TASK-2901: los residentes pueden mover las camas; el inquilino despierta en la otra cama
+                            // de adulto (no la del propietario) donde esté, y solo sin ella en la casilla por defecto.
+                            Point bedSpot;
+                            if (isTenantWake)
+                            {
+                                BedFurniture? ownerBed = farmHouse.GetPlayerBed();
+                                BedFurniture? tenantBed = farmHouse.furniture.OfType<BedFurniture>()
+                                    .FirstOrDefault(b => !ReferenceEquals(b, ownerBed) && b.bedType != BedFurniture.BedType.Child);
+                                bedSpot = tenantBed?.GetBedSpot()
+                                    ?? new Point(ResidenceInteriorLogic.TenantBedPlacement.TargetX, ResidenceInteriorLogic.TenantBedPlacement.TargetY);
+                            }
+                            else
+                            {
+                                bedSpot = farmHouse.GetPlayerBedSpot();
+                            }
                             if (bedSpot == Point.Zero)
                             {
                                 bedSpot = new Point(ResidenceInteriorLogic.BedPlacement.TargetX, ResidenceInteriorLogic.BedPlacement.TargetY);
@@ -7306,11 +7318,15 @@ namespace Pelican4Ever.Modules
         {
             if (cabin == null) return;
 
-            if (cabin.upgradeLevel <= 0)
+            // ADR-0014 §3 / TASK-2901: una sola vez por residencia y solo en el host. Antes corría en cada entrada
+            // (también en clientes) y devolvía a su sitio de fábrica los muebles recolocados por los residentes.
+            cabin.modData.TryGetValue(ResidenceInteriorLogic.StarterArrangedModDataKey, out string? arranged);
+            if (ResidenceInteriorLogic.ShouldArrangeStarterInterior(Context.IsMainPlayer, cabin.upgradeLevel, arranged))
             {
                 RepositionResidenceFurniture(cabin);
                 EnsureStarterDecorations(cabin);
                 RepositionStarterChests(cabin);
+                cabin.modData[ResidenceInteriorLogic.StarterArrangedModDataKey] = "1";
             }
             EnsureTenantBed(cabin);
             RefreshResidenceFurnitureDrawPositions(cabin);
@@ -7329,17 +7345,21 @@ namespace Pelican4Ever.Modules
                 ? context.WorldState.Doors.Values.FirstOrDefault(d => string.Equals(d.FarmSlotId, slotId, StringComparison.OrdinalIgnoreCase))
                 : null;
 
-            if (assignment == null || !assignment.TenantId.HasValue || assignment.TenantId.Value == 0)
-                return;
+            cabin.modData.TryGetValue(ResidenceInteriorLogic.TenantBedForModDataKey, out string? bedMarker);
+            var (addBed, writeMarker) = ResidenceInteriorLogic.DecideTenantBed(
+                Context.IsMainPlayer,
+                assignment?.TenantId,
+                bedMarker,
+                cabin.furniture.OfType<BedFurniture>().Count());
 
-            int bedCount = cabin.furniture.OfType<BedFurniture>().Count();
-            if (bedCount >= 2)
-                return;
-
-            var target = ResidenceInteriorLogic.TenantBedPlacement;
-            string bedId = cabin.furniture.OfType<BedFurniture>().FirstOrDefault()?.ItemId ?? "2048";
-            var secondBed = new BedFurniture(bedId, new Vector2(target.TargetX, target.TargetY));
-            cabin.furniture.Add(secondBed);
+            if (addBed)
+            {
+                var target = ResidenceInteriorLogic.TenantBedPlacement;
+                string bedId = cabin.furniture.OfType<BedFurniture>().FirstOrDefault()?.ItemId ?? "2048";
+                cabin.furniture.Add(new BedFurniture(bedId, new Vector2(target.TargetX, target.TargetY)));
+            }
+            if (writeMarker && assignment?.TenantId is long tenantId)
+                cabin.modData[ResidenceInteriorLogic.TenantBedForModDataKey] = tenantId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>
