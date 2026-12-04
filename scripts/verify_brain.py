@@ -104,10 +104,12 @@ ROUTING_RULES: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
             "Pelican4Ever/Modules/AnnexReviewModule.cs",
             "Pelican4Ever/assets/anexo-",
             "tools/MapRenderer/",
+            "maps/tmx/",
         ),
         (
             "docs/adr/0009-annex-vanilla-composition.md",
             "docs/anexos-ventanas-recorte.md",
+            "docs/mapas-tmx-paralelos.md",
         ),
     ),
     (

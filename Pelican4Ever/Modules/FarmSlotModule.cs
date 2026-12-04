@@ -107,33 +107,8 @@ namespace Pelican4Ever.Modules
                 try
                 {
                     var rawDoors = context.Helper.Data.ReadJsonFile<List<DoorModel>>("assets/doors.json") ?? new();
-                    var validDoors = new List<DoorModel>();
-                    var seenDoorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    var seenSlotIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                    foreach (var door in rawDoors)
-                    {
-                        var spec = door.ToDoorSpec();
-                        var errors = new List<string>(DoorCatalogValidator.ValidateOne(spec, HostPlazaLayout.MaxFarmSlotCount));
-
-                        if (!string.IsNullOrWhiteSpace(door.DoorId) && !seenDoorIds.Add(door.DoorId))
-                            errors.Add($"DoorId duplicado: '{door.DoorId}'.");
-
-                        if (!string.IsNullOrWhiteSpace(door.DefaultSlotId) && !seenSlotIds.Add(door.DefaultSlotId))
-                            errors.Add($"DefaultSlotId duplicado: '{door.DefaultSlotId}'.");
-
-                        if (errors.Count > 0)
-                        {
-                            foreach (string err in errors)
-                            {
-                                context.Monitor.Log($"[FarmSlotModule] Error en puerta '{door.DoorId}': {err}", LogLevel.Error);
-                            }
-                        }
-                        else
-                        {
-                            validDoors.Add(door);
-                        }
-                    }
+                    var validDoors = FilterValidDoors(rawDoors, (doorId, err) =>
+                        context.Monitor.Log($"[FarmSlotModule] Error en puerta '{doorId}': {err}", LogLevel.Error));
 
                     RegisteredDoors = validDoors;
                     context.Monitor.Log($"[FarmSlotModule] {RegisteredDoors.Count} residencias/puertas válidas cargadas desde assets/doors.json.", LogLevel.Info);
@@ -147,6 +122,41 @@ namespace Pelican4Ever.Modules
             {
                 context.Monitor.Log($"[FarmSlotModule] No se encontró {doorPath}.", LogLevel.Warn);
             }
+        }
+
+        /// <summary>
+        /// Filtra el catálogo de <c>assets/doors.json</c> con <see cref="DoorCatalogValidator"/> y descarta
+        /// identificadores de puerta o parcela duplicados. Compartido con <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static List<DoorModel> FilterValidDoors(IEnumerable<DoorModel> rawDoors, Action<string, string> onError)
+        {
+            var validDoors = new List<DoorModel>();
+            var seenDoorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenSlotIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var door in rawDoors)
+            {
+                var spec = door.ToDoorSpec();
+                var errors = new List<string>(DoorCatalogValidator.ValidateOne(spec, HostPlazaLayout.MaxFarmSlotCount));
+
+                if (!string.IsNullOrWhiteSpace(door.DoorId) && !seenDoorIds.Add(door.DoorId))
+                    errors.Add($"DoorId duplicado: '{door.DoorId}'.");
+
+                if (!string.IsNullOrWhiteSpace(door.DefaultSlotId) && !seenSlotIds.Add(door.DefaultSlotId))
+                    errors.Add($"DefaultSlotId duplicado: '{door.DefaultSlotId}'.");
+
+                if (errors.Count > 0)
+                {
+                    foreach (string err in errors)
+                        onError(door.DoorId, err);
+                }
+                else
+                {
+                    validDoors.Add(door);
+                }
+            }
+
+            return validDoors;
         }
 
         /// <summary>Etiqueta de ubicación para menús: la granja del host usa el nombre real de su granja ("Nombre Farm").</summary>
@@ -533,81 +543,9 @@ namespace Pelican4Ever.Modules
                         return new xTile.Map("Pelican4Ever_HostFarm");
                     }
 
-                    var hostMap = MapCloneHelper.CloneMap(baseMap);
-                    var bldLayer = hostMap.GetLayer("Buildings");
-                    var frontLayer = hostMap.GetLayer("Front");
-                    var alwaysFrontLayer = hostMap.GetLayer("AlwaysFront");
-                    var backLayer = hostMap.GetLayer("Back");
-
-                    // Localizar una baldosa de suelo válida en el interior de la granja para rellenar el suelo
-                    xTile.Tiles.Tile? sampleTile = null;
-                    if (backLayer != null)
-                    {
-                        sampleTile = backLayer.Tiles[40, 30] ?? backLayer.Tiles[64, 15] ?? backLayer.Tiles[20, 20];
-                        if (sampleTile == null)
-                        {
-                            for (int sy = 5; sy < backLayer.LayerHeight - 5 && sampleTile == null; sy++)
-                            {
-                                for (int sx = 5; sx < backLayer.LayerWidth - 5; sx++)
-                                {
-                                    if (backLayer.Tiles[sx, sy] != null)
-                                    {
-                                        sampleTile = backLayer.Tiles[sx, sy];
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     var townMap = context?.Helper.GameContent.Load<xTile.Map>("Maps/Town");
-                    if (townMap != null)
-                        AddMailboxAssets(hostMap, townMap);
-                    AddPathAssets(hostMap);
-
-                    foreach (var door in RegisteredDoors)
-                    {
-                        if (string.Equals(door.LocationName, "Farm", StringComparison.OrdinalIgnoreCase))
-                        {
-                            ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
-                        }
-                    }
-
-                    // TASK-1203: Tallar el paso oeste en Maps/Pelican4Ever_HostFarm si hay puentes activos
                     int slotCount = context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount;
-                    var farmPlaza = HostPlazaLayout.Find(HostPlazaLayout.HostFarm, slotCount);
-                    if (farmPlaza?.West is { } westPassage)
-                    {
-                        var sheetOutdoors = MapCloneHelper.GetOutdoorsTileSheet(hostMap) ?? sampleTile?.TileSheet;
-                        ApplyFarmWestPassageArtisanFinishes(hostMap, westPassage, sheetOutdoors);
-
-                        // Añadir warp hacia Pelican4Ever_Bridge_1 conservando warps vanilla
-                        string existingWarps = hostMap.Properties.TryGetValue("Warp", out var wVal) ? wVal.ToString() : string.Empty;
-                        var westWarpsList = new List<string>();
-                        for (int y = westPassage.FirstRow; y < westPassage.FirstRow + westPassage.RowCount; y++)
-                        {
-                            westWarpsList.Add($"0 {y} {westPassage.TargetLocation} {westPassage.ArrivalX} {westPassage.ArrivalY}");
-                        }
-                        string westWarps = string.Join(" ", westWarpsList);
-                        hostMap.Properties["Warp"] = string.IsNullOrWhiteSpace(existingWarps) ? westWarps : $"{existingWarps} {westWarps}";
-                    }
-
-                    // Épica 20 / TASK-2006: el cuenco de mascota inicial desaparece de la Granja Host.
-                    // El hueco que deja junto a la valla se repinta con las baldosas vanilla del terreno
-                    // (tierra lisa bajo la valla, borde del campo a su derecha y hierba del corral),
-                    // de modo que no queda ninguna franja de tierra ni un borde de hierba recortado.
-                    hostMap.Properties["PetBowlLocation"] = "53 7";
-                    var sheetOutdoorsFarm = MapCloneHelper.GetOutdoorsTileSheet(hostMap);
-                    if (sheetOutdoorsFarm != null)
-                    {
-                        ClearTile(bldLayer, 53, 7);
-                        ClearTile(frontLayer, 53, 6);
-                        RestoreHostFarmPetBowlGround(backLayer, sheetOutdoorsFarm);
-                        SetTileIfValid(bldLayer, sheetOutdoorsFarm, 56, 9, VerticalMultiTileClassifier.FenceMidBaseTileIndex);
-                        SetTileIfValid(frontLayer, sheetOutdoorsFarm, 56, 8, VerticalMultiTileClassifier.FenceMidTopTileIndex);
-                    }
-
-                    return hostMap;
+                    return ComposeHostFarmMap(baseMap, townMap, RegisteredDoors, slotCount);
                 }, AssetLoadPriority.Medium);
             }
             else if (e.NameWithoutLocale.StartsWith("Maps/Pelican4Ever_Bridge_"))
@@ -626,29 +564,8 @@ namespace Pelican4Ever.Modules
                     if (busStopMap == null)
                         return new xTile.Map(bridgeName);
 
-                    var bridgeMap = MapCloneHelper.CreateBridgeMap(busStopMap, bridgeLoc);
-
                     var townMap = context?.Helper.GameContent.Load<xTile.Map>("Maps/Town");
-                    if (townMap != null)
-                        AddMailboxAssets(bridgeMap, townMap);
-                    AddPathAssets(bridgeMap);
-
-                    var bldLayer = bridgeMap.GetLayer("Buildings");
-                    var frontLayer = bridgeMap.GetLayer("Front");
-                    var alwaysFrontLayer = bridgeMap.GetLayer("AlwaysFront");
-                    var backLayer = bridgeMap.GetLayer("Back");
-
-                    var sampleTile = backLayer?.Tiles[15, 15] ?? backLayer?.Tiles[8, 6];
-
-                    foreach (var door in RegisteredDoors)
-                    {
-                        if (string.Equals(door.LocationName, bridgeLoc.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
-                        }
-                    }
-
-                    return bridgeMap;
+                    return ComposeBridgeMap(busStopMap, townMap, bridgeLoc, RegisteredDoors);
                 }, AssetLoadPriority.Medium);
             }
             else if (e.NameWithoutLocale.IsEquivalentTo(SteppingStonesAssetKey) || e.NameWithoutLocale.IsEquivalentTo(TerrainTileClassifier.SteppingStonesTileSheetId))
@@ -1507,8 +1424,121 @@ namespace Pelican4Ever.Modules
             ClearTile(front, 1, 32);
         }
 
+        /// <summary>
+        /// Compone <c>Maps/Pelican4Ever_HostFarm</c> a partir de <c>Maps/Farm</c>: buzones, hoja de pasaderas,
+        /// aperturas de los portales de <paramref name="doors"/>, paso oeste hacia los puentes (según
+        /// <paramref name="slotCount"/>) y retirada del cuenco de mascota. Es la misma composición que sirve
+        /// <c>AssetRequested</c> y la que exporta <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static xTile.Map ComposeHostFarmMap(xTile.Map baseMap, xTile.Map? townMap, IEnumerable<DoorModel> doors, int slotCount)
+        {
+            var hostMap = MapCloneHelper.CloneMap(baseMap);
+            var bldLayer = hostMap.GetLayer("Buildings");
+            var frontLayer = hostMap.GetLayer("Front");
+            var alwaysFrontLayer = hostMap.GetLayer("AlwaysFront");
+            var backLayer = hostMap.GetLayer("Back");
+
+            // Localizar una baldosa de suelo válida en el interior de la granja para rellenar el suelo
+            xTile.Tiles.Tile? sampleTile = null;
+            if (backLayer != null)
+            {
+                sampleTile = backLayer.Tiles[40, 30] ?? backLayer.Tiles[64, 15] ?? backLayer.Tiles[20, 20];
+                if (sampleTile == null)
+                {
+                    for (int sy = 5; sy < backLayer.LayerHeight - 5 && sampleTile == null; sy++)
+                    {
+                        for (int sx = 5; sx < backLayer.LayerWidth - 5; sx++)
+                        {
+                            if (backLayer.Tiles[sx, sy] != null)
+                            {
+                                sampleTile = backLayer.Tiles[sx, sy];
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (townMap != null)
+                AddMailboxAssets(hostMap, townMap);
+            AddPathAssets(hostMap);
+
+            foreach (var door in doors)
+            {
+                if (string.Equals(door.LocationName, "Farm", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
+                }
+            }
+
+            // TASK-1203: Tallar el paso oeste en Maps/Pelican4Ever_HostFarm si hay puentes activos
+            var farmPlaza = HostPlazaLayout.Find(HostPlazaLayout.HostFarm, slotCount);
+            if (farmPlaza?.West is { } westPassage)
+            {
+                var sheetOutdoors = MapCloneHelper.GetOutdoorsTileSheet(hostMap) ?? sampleTile?.TileSheet;
+                ApplyFarmWestPassageArtisanFinishes(hostMap, westPassage, sheetOutdoors);
+
+                // Añadir warp hacia Pelican4Ever_Bridge_1 conservando warps vanilla
+                string existingWarps = hostMap.Properties.TryGetValue("Warp", out var wVal) ? wVal.ToString() : string.Empty;
+                var westWarpsList = new List<string>();
+                for (int y = westPassage.FirstRow; y < westPassage.FirstRow + westPassage.RowCount; y++)
+                {
+                    westWarpsList.Add($"0 {y} {westPassage.TargetLocation} {westPassage.ArrivalX} {westPassage.ArrivalY}");
+                }
+                string westWarps = string.Join(" ", westWarpsList);
+                hostMap.Properties["Warp"] = string.IsNullOrWhiteSpace(existingWarps) ? westWarps : $"{existingWarps} {westWarps}";
+            }
+
+            // Épica 20 / TASK-2006: el cuenco de mascota inicial desaparece de la Granja Host.
+            // El hueco que deja junto a la valla se repinta con las baldosas vanilla del terreno
+            // (tierra lisa bajo la valla, borde del campo a su derecha y hierba del corral),
+            // de modo que no queda ninguna franja de tierra ni un borde de hierba recortado.
+            hostMap.Properties["PetBowlLocation"] = "53 7";
+            var sheetOutdoorsFarm = MapCloneHelper.GetOutdoorsTileSheet(hostMap);
+            if (sheetOutdoorsFarm != null)
+            {
+                ClearTile(bldLayer, 53, 7);
+                ClearTile(frontLayer, 53, 6);
+                RestoreHostFarmPetBowlGround(backLayer, sheetOutdoorsFarm);
+                SetTileIfValid(bldLayer, sheetOutdoorsFarm, 56, 9, VerticalMultiTileClassifier.FenceMidBaseTileIndex);
+                SetTileIfValid(frontLayer, sheetOutdoorsFarm, 56, 8, VerticalMultiTileClassifier.FenceMidTopTileIndex);
+            }
+
+            return hostMap;
+        }
+
+        /// <summary>
+        /// Compone <c>Maps/Pelican4Ever_Bridge_N</c> a partir de <c>Maps/BusStop</c> con sus buzones, pasaderas y
+        /// aperturas de portal. Compartido con <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static xTile.Map ComposeBridgeMap(xTile.Map busStopMap, xTile.Map? townMap, PlazaLocation bridgeLoc, IEnumerable<DoorModel> doors)
+        {
+            var bridgeMap = MapCloneHelper.CreateBridgeMap(busStopMap, bridgeLoc);
+
+            if (townMap != null)
+                AddMailboxAssets(bridgeMap, townMap);
+            AddPathAssets(bridgeMap);
+
+            var bldLayer = bridgeMap.GetLayer("Buildings");
+            var frontLayer = bridgeMap.GetLayer("Front");
+            var alwaysFrontLayer = bridgeMap.GetLayer("AlwaysFront");
+            var backLayer = bridgeMap.GetLayer("Back");
+
+            var sampleTile = backLayer?.Tiles[15, 15] ?? backLayer?.Tiles[8, 6];
+
+            foreach (var door in doors)
+            {
+                if (string.Equals(door.LocationName, bridgeLoc.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
+                }
+            }
+
+            return bridgeMap;
+        }
+
         /// <summary>Asset de tilesheet para Steppingstone Path en Maps/z_Pelican4Ever_SteppingStones.</summary>
-        private const string SteppingStonesAssetKey = "Maps/z_Pelican4Ever_SteppingStones";
+        public const string SteppingStonesAssetKey = "Maps/z_Pelican4Ever_SteppingStones";
 
         /// <summary>
         /// Añade la hoja de tiles de Stepping Stones a la Granja Host.

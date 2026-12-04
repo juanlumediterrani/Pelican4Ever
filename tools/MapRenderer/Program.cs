@@ -27,6 +27,15 @@ public static class Program
 
     public static void Main(string[] args)
     {
+        if (args.Length >= 1 && args[0] == "exporttmx")
+        {
+            // TMXTile (smapi-internal) enlaza contra otra versión de xTile; como SMAPI, se redirige a la del juego.
+            System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) =>
+                name.Name == "xTile" ? context.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, "xTile.dll")) : null;
+            Environment.Exit(TmxExporter.Run(args.Skip(1).ToArray()));
+            return;
+        }
+
         if (args.Length >= 1 && args[0] == "dumpbridge")
         {
             DumpBridge();

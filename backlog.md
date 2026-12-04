@@ -2722,3 +2722,29 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
     1. Una *cutscene* vanilla disparada al cambiar de mapa con `render_lease` activo no deja el bucle de eventos bloqueando checkpoints ni al `AgentHost`.
     2. Cobertura en `Pelican4Ever.Tests` (`HostEventGuardLogicTests`) preservando la protección explícita de tienda, cofre y `CorazonPelican.Prorroga.*` (`TASK-2602`).
   * **Resolución:** `HostEventGuardInput.AgentHostEnabled` y `RenderLeaseVanillaEventTimeoutTicks` en `HostEventGuardLogic.cs`, seguimiento de ticks bloqueados durante lease solo para eventos vanilla de `AgentHost` + snapshot thread-safe `GetBlockingStateSnapshot()` en `HeadlessEventGuardModule.cs`, exposición de `BlockingEventActive` / `ActiveMenuName` en `HostHealthDto` (`AdminApiModule.cs` `GET /api/v1/host/health`), y cobertura en `HostEventGuardLogicTests.AgentHostRenderLease_ResolvesVanillaCutscenesAfterTimeout_WhilePreservingMenusAndExternalDialogues_TASK2701` (`1848/1848` superados, `0` advertencias).
+
+---
+
+### Épica 28: Mapas TMX Paralelos para Retoque en Tiled ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md))
+
+> **Objetivo:** Disponer de una copia `.tmx` editable en Tiled de cada mapa que el mod genera o modifica en memoria (Granja Host, gates de `Town`, puentes y anexos), producida con el mismo código que usa el juego, para poder retocarlos artesanalmente sin perder paridad.
+
+- [x] **TASK-2801: Exportador `exporttmx` de mapas generados a TMX (`tools/MapRenderer`)**
+  * **Prioridad:** Media (P2)
+  * **Dependencias:** `TASK-1202` / `TASK-1203` (puentes y paso oeste), `TASK-902` (anexos), Épica 24 v0.5 (gates al este de `Town`).
+  * **Descripción:**
+    - Extraer de las lambdas de `FarmSlotModule.OnAssetRequested` la composición de `Maps/Pelican4Ever_HostFarm` y `Maps/Pelican4Ever_Bridge_N` a métodos estáticos públicos (`ComposeHostFarmMap`, `ComposeBridgeMap`) que reciban mapas fuente, puertas y `FarmSlotCount`, sin cambiar el comportamiento en juego.
+    - Añadir a `tools/MapRenderer` el subcomando `exporttmx` que carga los `.xnb` vanilla directamente con el `ContentManager` de MonoGame, invoca esos métodos (y `MapCloneHelper.CreateAnnexMap` / `CarveTownEastGates`), escribe cada mapa a TMX (`TMX-03`), extrae las hojas de tiles a PNG (`TMX-04`) y genera `maps/tmx/manifest.json` con los hashes (`TMX-06`).
+    - Validar cada TMX por ida y vuelta con `TMXTile` de SMAPI (`TMX-05`) y excluir del repositorio los PNG vanilla (`TMX-07`).
+  * **Criterios de aceptación:**
+    1. `dotnet run --project tools/MapRenderer -- exporttmx --out maps/tmx` genera `Pelican4Ever_HostFarm.tmx`, `Town_Pelican4Ever.tmx`, `Pelican4Ever_Bridge_1..15.tmx` y los 24 `Pelican4Ever_Annex_<Tipo>_<Lado>.tmx`, más sus tilesets PNG.
+    2. La validación de ida y vuelta no reporta ninguna diferencia en ningún mapa.
+    3. Los TMX se abren en Tiled con todos sus tilesets resueltos.
+    4. Re-exportar no sobrescribe un TMX retocado a mano salvo con `--force`.
+    5. `dotnet build` sin advertencias y `dotnet test` en verde (la refactorización de `FarmSlotModule` no altera el comportamiento).
+  * **Resolución:** `FarmSlotModule.{ComposeHostFarmMap,ComposeBridgeMap,FilterValidDoors}` extraídos sin cambio de comportamiento; `tools/MapRenderer/TmxExporter.cs` lee los `.xnb` con un `ContentManager` sin dispositivo gráfico (mapas con el lector xTile, texturas `Color` decodificadas a PNG), escribe con el escritor TMX de SMAPI (`TMXTile`, booleanos normalizados) y valida por ida y vuelta. Perfil `64`: 41 TMX (`HostFarm`, `Town`, `Bridge_1..15`, 24 anexos) + 9 tilesets, `0` fallos; 18 mapas con casillas estáticas que Tiled muestra animadas, registradas en `manifest.json` (limitación §5.1). Protección de retoques y determinismo comprobados (re-export idéntico byte a byte). Solución `0` advertencias, `1870/1870` tests. Pendiente: abrir los TMX en Tiled (no instalado en el equipo de desarrollo).
+
+- [ ] **TASK-2802: Reincorporar al juego los retoques hechos en Tiled**
+  * **Prioridad:** Baja (P3)
+  * **Dependencias:** `TASK-2801`.
+  * **Descripción:** Elegir entre carga directa del TMX retocado o parche diferencial sobre el mapa generado ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md) §6); si cambia la generación de mapas de [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md) / [ADR-0009](docs/adr/0009-annex-vanilla-composition.md), redactar un ADR `0014+`.

@@ -32,6 +32,7 @@ simplificado** (`*.zh-CN.md`).
 | Arquitectura | [ES](../architecture.md) · [EN](../architecture.en.md) · [中文](../architecture.zh-CN.md) | Arquitectura técnica del sistema |
 | Especificación del sistema (GSS) / Diseño | [ES](../design.md) · [EN](../design.en.md) · [中文](../design.zh-CN.md) | Especificación general del sistema (`RF`/`RNF`), subsistemas y reglas del mundo |
 | Recortes canónicos de anexos | [ES](anexos-ventanas-recorte.md) | Tabla oficial 40×32 de los 8 tipos × 3 orientaciones (`North`/`East`/`South`) (**solo en español**) |
+| Mapas TMX paralelos | [ES](mapas-tmx-paralelos.md) | Exportación a `.tmx` (Tiled) de la Granja Host, `Town`, puentes y anexos que el mod genera en memoria (**solo en español**) |
 | Minas, Caverna y Volcán | [ES](minas-progreso-y-validacion.md) | Reglas multijugador del ascensor, cofres personales y reinicio cada 12 h (**solo en español**) |
 | Pruebas de residencias y anexos | [ES](pruebas-residencias.md) | Comandos `p4e_farm_*` y guía de validación en vivo (**solo en español**) |
 | Paridad de desbloqueo de recetas | [ES](backlog/recipe-unlock-parity.md) | Matriz de eventos, correo y fallbacks de recetas en multijugador (**solo en español**) |

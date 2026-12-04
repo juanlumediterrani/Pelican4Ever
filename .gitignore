@@ -63,3 +63,10 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+
+# Mapas TMX paralelos (TASK-2801): hojas vanilla extraídas del juego (se regeneran con exporttmx),
+# bases .generado.tmx y temporales; los .tmx y manifest.json sí se versionan.
+maps/tmx/*.png
+!maps/tmx/z_Pelican4Ever_SteppingStones.png
+maps/tmx/*.generado.tmx
+maps/tmx/.*.tmp.tmx
