@@ -1425,6 +1425,15 @@ namespace Pelican4Ever.Modules
                 PatchCriticality.Experience,
                 AccessTools.Method(typeof(LidgrenClient), "clientRemotelyDisconnected", new[] { typeof(NetConnectionStatus), typeof(string) }),
                 postfix: new HarmonyMethod(typeof(ClientSecurityModule), nameof(Postfix_LidgrenClient_ClientRemotelyDisconnected)));
+            // FarmhandMenu, al ver client.connectionMessage, pasa a approvingFarmhand y llama a
+            // Multiplayer.clientRemotelyDisconnected, que vuelve al título con el genérico
+            // "The server has closed the connection" y tapa el motivo (p. ej. la huella para #pelican-gate).
+            allOk &= ctx.Patch(
+                "Multiplayer.clientRemotelyDisconnected",
+                Name,
+                PatchCriticality.Experience,
+                AccessTools.Method(typeof(Multiplayer), nameof(Multiplayer.clientRemotelyDisconnected), new[] { typeof(Multiplayer.DisconnectType) }),
+                prefix: new HarmonyMethod(typeof(ClientSecurityModule), nameof(Prefix_Multiplayer_ClientRemotelyDisconnected)));
             allOk &= ctx.Patch(
                 "FarmhandMenu.getStatusText",
                 Name,
@@ -2087,10 +2096,52 @@ namespace Pelican4Ever.Modules
                 string.Equals(message, "Timed out", StringComparison.OrdinalIgnoreCase))
                 return;
 
+            pendingServerDisconnectReason = message;
+            pendingServerDisconnectReasonUtc = DateTimeOffset.UtcNow;
+
             if (!string.Equals(__instance.connectionMessage, message, StringComparison.Ordinal))
             {
                 __instance.connectionMessage = message;
                 context?.Monitor.Log($"[ClientSecurity] Desconectado por el servidor: {message}", LogLevel.Alert);
+            }
+        }
+
+        /// <summary>Motivo textual del último rechazo remoto, para mostrarlo en lugar del aviso genérico al volver al título.</summary>
+        private static string? pendingServerDisconnectReason;
+        private static DateTimeOffset pendingServerDisconnectReasonUtc;
+        private static readonly TimeSpan ServerDisconnectReasonTtl = TimeSpan.FromSeconds(30);
+
+        public static bool Prefix_Multiplayer_ClientRemotelyDisconnected(Multiplayer.DisconnectType disconnectType)
+        {
+            string? reason = pendingServerDisconnectReason;
+            pendingServerDisconnectReason = null;
+            if (string.IsNullOrWhiteSpace(reason) ||
+                DateTimeOffset.UtcNow - pendingServerDisconnectReasonUtc > ServerDisconnectReasonTtl ||
+                !Game1.game1.IsMainInstance)
+            {
+                return true;
+            }
+
+            try
+            {
+                Multiplayer.LogDisconnect(disconnectType);
+                Game1.ExitToTitle(() =>
+                {
+                    (Game1.activeClickableMenu as TitleMenu)?.skipToTitleButtons();
+                    // ConfirmationDialog dimensiona su ancho con el texto sin partir: lo partimos antes para que no se salga de pantalla.
+                    int maxWidth = Math.Max(320, Math.Min(900, Game1.uiViewport.Width - 256));
+                    string wrapped = Game1.parseText(reason, Game1.dialogueFont, maxWidth);
+                    TitleMenu.subMenu = new ConfirmationDialog(wrapped, null)
+                    {
+                        okButton = { visible = false }
+                    };
+                });
+                return false;
+            }
+            catch (Exception ex)
+            {
+                context?.Monitor.Log($"[ClientSecurity] No se pudo mostrar el motivo de desconexión: {ex.GetType().Name}.", LogLevel.Warn);
+                return true;
             }
         }
 
