@@ -97,5 +97,6 @@
   "AllowUnverifiedGameVersion": false,
   "LockdownOverride": [],
   "HangThresholdSeconds": 120,
-  "Modules": {}
+  "Modules": {},
+  "AcknowledgeLocalSaveLoad": false
 }

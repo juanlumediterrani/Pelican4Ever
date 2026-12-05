@@ -183,6 +183,13 @@ namespace Pelican4Ever.Core.Config
         /// <summary>Si es false, Pelican 4Ever permanece desactivado internamente en el cliente para jugar otras partidas o mods sin quitar archivos.</summary>
         public bool Enabled { get; set; } = true;
 
+        /// <summary>
+        /// Conformidad explícita del dueño con cargar una partida local con Pelican 4Ever activo.
+        /// Con true no se muestra el aviso «Pelican 4Ever Is Enabled» al pulsar la ranura; el mod sigue
+        /// aplicando su reloj y sus reglas. Por defecto false: el aviso se mantiene.
+        /// </summary>
+        public bool AcknowledgeLocalSaveLoad { get; set; } = false;
+
         /// <summary>Si es true, el host se marca como host dedicado nativo (1.6.15+) y se oculta al jugador anfitrión.</summary>
         public bool DedicatedServerMode { get; set; } = true;
 
