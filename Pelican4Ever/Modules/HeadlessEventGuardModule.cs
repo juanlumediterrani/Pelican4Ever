@@ -85,11 +85,12 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
+            bool isShippingMenu = menuKind == HostBlockingMenuKind.ShippingMenu;
             bool hasActiveLease = HeadlessRenderModule.Leases.HasActive(DateTime.UtcNow);
-            if (DailyRolloverModule.IsBusy
+            if ((DailyRolloverModule.IsBusy && !isShippingMenu)
                 || Game1.isFestival()
                 || HostEventRelayModule.IsRelayActive
-                || (hasActiveLease && (!context.Config.AgentHost || !(hasCurrentEvent || isEventUp))))
+                || (hasActiveLease && (!context.Config.AgentHost || !(hasCurrentEvent || isEventUp || isShippingMenu))))
             {
                 stuckTicks = 0;
                 cooldownTicks = 0;
@@ -104,6 +105,7 @@ namespace Pelican4Ever.Modules
             }
 
             DialogueBox? dialogueBox = Game1.activeClickableMenu as DialogueBox;
+            ShippingMenu? shippingMenu = Game1.activeClickableMenu as ShippingMenu;
             string[] responseKeys = ExtractResponseKeys(dialogueBox);
             NPC? speaker = dialogueBox?.characterDialogue?.speaker;
             bool hasExternalSpeakerControl = speaker != null
@@ -124,11 +126,12 @@ namespace Pelican4Ever.Modules
                 IsRolloverBusy = DailyRolloverModule.IsBusy,
                 IsFestival = Game1.isFestival(),
                 IsRelayActive = HostEventRelayModule.IsRelayActive,
-                HasActiveRenderLease = HeadlessRenderModule.Leases.HasActive(DateTime.UtcNow),
+                HasActiveRenderLease = hasActiveLease,
                 HasCurrentEvent = hasCurrentEvent,
                 IsEventUp = isEventUp,
                 IsEventSkippable = Game1.CurrentEvent?.skippable ?? false,
                 ActiveMenuKind = menuKind,
+                CanShippingMenuReceiveInput = shippingMenu?.CanReceiveInput() ?? false,
                 IsDialogueQuestion = dialogueBox?.isQuestion ?? false,
                 IsDialogueTransitioning = dialogueBox?.transitioning ?? false,
                 DialogueSafetyTimer = dialogueBox?.safetyTimer ?? 0,
@@ -219,6 +222,28 @@ namespace Pelican4Ever.Modules
                     break;
                 }
 
+                case HostEventGuardActionKind.ConfirmShippingMenu when Game1.activeClickableMenu is ShippingMenu shipping:
+                {
+                    if (!shipping.CanReceiveInput())
+                        return;
+
+                    if (shipping.currentPage != -1 && shipping.backButton != null)
+                    {
+                        detail = $"ConfirmShippingMenu(backFromPage={shipping.currentPage})";
+                        var backBounds = shipping.backButton.bounds;
+                        shipping.receiveLeftClick(backBounds.Center.X, backBounds.Center.Y, playSound: false);
+                        break;
+                    }
+
+                    if (shipping.okButton == null)
+                        return;
+
+                    detail = "ConfirmShippingMenu(okButton)";
+                    var okBounds = shipping.okButton.bounds;
+                    shipping.receiveLeftClick(okBounds.Center.X, okBounds.Center.Y, playSound: false);
+                    break;
+                }
+
                 default:
                     return;
             }
@@ -251,6 +276,7 @@ namespace Pelican4Ever.Modules
             ConfirmationDialog => HostBlockingMenuKind.ConfirmationDialog,
             NamingMenu => HostBlockingMenuKind.NamingMenu,
             LetterViewerMenu => HostBlockingMenuKind.LetterViewerMenu,
+            ShippingMenu => HostBlockingMenuKind.ShippingMenu,
             _ => HostBlockingMenuKind.Other
         };
 

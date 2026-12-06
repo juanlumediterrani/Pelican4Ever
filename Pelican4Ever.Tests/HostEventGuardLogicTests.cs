@@ -305,4 +305,102 @@ public class HostEventGuardLogicTests
         };
         Assert.Equal(HostEventGuardActionKind.ForceExitCurrentEvent, HostEventGuardLogic.Decide(unskippableEventAfterTimeout).Action);
     }
+
+    [Fact]
+    public void ShippingMenu_IsBlockingAndConfirmedOnlyWhenReadyDuringRollover()
+    {
+        Assert.True(HostEventGuardLogic.IsBlockingState(false, false, HostBlockingMenuKind.ShippingMenu));
+
+        // Mientras dura el intro, el outro o SaveGameMenu interno (CanShippingMenuReceiveInput=false), no se pulsa.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true,
+            ActiveMenuKind = HostBlockingMenuKind.ShippingMenu,
+            CanShippingMenuReceiveInput = false,
+            StuckTicks = 1000, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+
+        // Respeta la espera mínima configurada.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true,
+            ActiveMenuKind = HostBlockingMenuKind.ShippingMenu,
+            CanShippingMenuReceiveInput = true,
+            StuckTicks = 299, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+
+        // Listo para entrada tras la espera: confirma ShippingMenu aunque DailyRolloverModule esté ocupado.
+        Assert.Equal(HostEventGuardActionKind.ConfirmShippingMenu, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true,
+            ActiveMenuKind = HostBlockingMenuKind.ShippingMenu,
+            CanShippingMenuReceiveInput = true,
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+
+        // Otros menús siguen ignorados mientras el rollover está ocupado.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true,
+            ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+            StuckTicks = 1000, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+    }
+
+    [Fact]
+    public void ShippingMenu_RespectsHumanHostAutoResolveToggleAndRenderLeases()
+    {
+        // Anfitrión humano o auto-resolve desactivado: nunca interfiere.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = false, AutoResolveEnabled = true,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 1500, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = false,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 1500, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }).Action);
+
+        // Con render lease sin AgentHost: no interfiere.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            AgentHostEnabled = false, HasActiveRenderLease = true,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 1500, DelayTicks = 300, HardEventTimeoutTicks = 1200, RenderLeaseVanillaEventTimeoutTicks = 1200
+        }).Action);
+
+        // En AgentHost con render lease: respeta RenderLeaseVanillaEventTimeoutTicks y exige CanShippingMenuReceiveInput.
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            AgentHostEnabled = true, HasActiveRenderLease = true,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 1199, DelayTicks = 300, HardEventTimeoutTicks = 1200, RenderLeaseVanillaEventTimeoutTicks = 1200
+        }).Action);
+
+        Assert.Equal(HostEventGuardActionKind.None, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            AgentHostEnabled = true, HasActiveRenderLease = true,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = false,
+            StuckTicks = 1200, DelayTicks = 300, HardEventTimeoutTicks = 1200, RenderLeaseVanillaEventTimeoutTicks = 1200
+        }).Action);
+
+        Assert.Equal(HostEventGuardActionKind.ConfirmShippingMenu, HostEventGuardLogic.Decide(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            AgentHostEnabled = true, HasActiveRenderLease = true,
+            IsRolloverBusy = true, ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 1200, DelayTicks = 300, HardEventTimeoutTicks = 1200, RenderLeaseVanillaEventTimeoutTicks = 1200
+        }).Action);
+    }
 }

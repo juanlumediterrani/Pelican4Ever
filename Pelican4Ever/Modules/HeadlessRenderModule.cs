@@ -19,8 +19,10 @@ namespace Pelican4Ever.Modules
     /// Se dibuja igualmente cuando el juego lo necesita o alguien lo pide:
     /// <list type="bullet">
     /// <item>en el título y la carga (antes de que el mundo esté listo);</item>
-    /// <item>con <c>SaveGameMenu</c> abierto: su <c>update</c> no empieza a guardar hasta que <c>draw</c> pone
-    /// <c>hasDrawn</c>; sin esto el guardado nocturno nunca arrancaría;</item>
+    /// <item>con <c>SaveGameMenu</c> o <c>ShippingMenu</c> abierto: <c>SaveGameMenu.update</c> no empieza a guardar
+    /// hasta que <c>draw</c> pone <c>hasDrawn</c>, y <c>ShippingMenu</c> aloja su <c>SaveGameMenu</c> privado
+    /// durante el <c>outro</c> dibujándolo desde <c>ShippingMenu.draw</c>; sin esto el guardado nocturno nunca
+    /// arrancaría;</item>
     /// <item>mientras haya un préstamo de dibujado (API HTTP, consola o API de mod para Stardew Voyager).</item>
     /// </list>
     /// Las capturas de <c>takeMapScreenshot</c> (las del puente de Voyager) dibujan en su propio render target y no
@@ -124,7 +126,9 @@ namespace Pelican4Ever.Modules
                 headlessEnabled: context.Config.HeadlessRendering,
                 unattended: !string.IsNullOrEmpty(context.Config.AutoHostSaveName),
                 worldReady: Context.IsWorldReady,
-                drawRequiredMenuOpen: Game1.activeClickableMenu is SaveGameMenu,
+                drawRequiredMenuOpen: HostRenderPolicy.RequiresDrawForMenu(
+                    isSaveGameMenu: Game1.activeClickableMenu is SaveGameMenu,
+                    isShippingMenu: Game1.activeClickableMenu is ShippingMenu),
                 hasActiveLease: leaseActive);
 
             if (!initialized || reason != lastReason)

@@ -11,7 +11,8 @@ namespace Pelican4Ever.Core.Server
         ConfirmationDialog = 3,
         NamingMenu = 4,
         LetterViewerMenu = 5,
-        Other = 6
+        Other = 6,
+        ShippingMenu = 7
     }
 
     public enum HostEventGuardActionKind
@@ -22,7 +23,8 @@ namespace Pelican4Ever.Core.Server
         CancelConfirmationDialog = 3,
         ExitActiveMenu = 4,
         SkipCurrentEvent = 5,
-        ForceExitCurrentEvent = 6
+        ForceExitCurrentEvent = 6,
+        ConfirmShippingMenu = 7
     }
 
     public sealed record HostEventGuardDecision(HostEventGuardActionKind Action, int ResponseIndex = -1)
@@ -44,6 +46,7 @@ namespace Pelican4Ever.Core.Server
         public bool IsEventUp { get; init; }
         public bool IsEventSkippable { get; init; }
         public HostBlockingMenuKind ActiveMenuKind { get; init; }
+        public bool CanShippingMenuReceiveInput { get; init; }
         public bool IsDialogueQuestion { get; init; }
         public bool IsDialogueTransitioning { get; init; }
         public int DialogueSafetyTimer { get; init; }
@@ -92,7 +95,8 @@ namespace Pelican4Ever.Core.Server
                 || menuKind is HostBlockingMenuKind.DialogueBox
                     or HostBlockingMenuKind.ConfirmationDialog
                     or HostBlockingMenuKind.NamingMenu
-                    or HostBlockingMenuKind.LetterViewerMenu;
+                    or HostBlockingMenuKind.LetterViewerMenu
+                    or HostBlockingMenuKind.ShippingMenu;
         }
 
         public static int ChooseDialogueResponseIndex(string? lastQuestionKey, IReadOnlyList<string>? responseKeys)
@@ -129,12 +133,15 @@ namespace Pelican4Ever.Core.Server
 
         public static HostEventGuardDecision Decide(HostEventGuardInput input)
         {
-            if (input == null
-                || !input.IsMainPlayer
+            if (input == null)
+                return HostEventGuardDecision.DoNothing;
+
+            bool isShippingMenu = input.ActiveMenuKind == HostBlockingMenuKind.ShippingMenu;
+            if (!input.IsMainPlayer
                 || !input.IsWorldReady
                 || !input.IsUnattendedHost
                 || !input.AutoResolveEnabled
-                || input.IsRolloverBusy
+                || (input.IsRolloverBusy && !isShippingMenu)
                 || input.IsFestival
                 || input.IsRelayActive
                 || (input.IsExternalModDialogueOrLetter && (input.HasActiveRenderLease || (!input.HasCurrentEvent && !input.IsEventUp)))
@@ -144,9 +151,10 @@ namespace Pelican4Ever.Core.Server
             }
 
             bool isVanillaEvent = input.HasCurrentEvent || input.IsEventUp;
+            bool allowUnderAgentRenderLease = isVanillaEvent || isShippingMenu;
             if (input.HasActiveRenderLease)
             {
-                if (!input.AgentHostEnabled || !isVanillaEvent)
+                if (!input.AgentHostEnabled || !allowUnderAgentRenderLease)
                     return HostEventGuardDecision.DoNothing;
             }
 
@@ -154,7 +162,7 @@ namespace Pelican4Ever.Core.Server
                 return HostEventGuardDecision.DoNothing;
 
             int minDelayTicks = Math.Max(0, input.DelayTicks);
-            if (input.HasActiveRenderLease && input.AgentHostEnabled && isVanillaEvent)
+            if (input.HasActiveRenderLease && input.AgentHostEnabled && allowUnderAgentRenderLease)
             {
                 int leaseTimeout = input.RenderLeaseVanillaEventTimeoutTicks > 0
                     ? input.RenderLeaseVanillaEventTimeoutTicks
@@ -164,6 +172,13 @@ namespace Pelican4Ever.Core.Server
 
             if (input.StuckTicks < minDelayTicks)
                 return HostEventGuardDecision.DoNothing;
+
+            if (isShippingMenu)
+            {
+                return input.CanShippingMenuReceiveInput
+                    ? new HostEventGuardDecision(HostEventGuardActionKind.ConfirmShippingMenu)
+                    : HostEventGuardDecision.DoNothing;
+            }
 
             if (input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox)
             {

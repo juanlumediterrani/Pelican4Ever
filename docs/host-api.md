@@ -394,7 +394,7 @@ Un comando no permitido o con argumentos no válidos devuelve `Ok: false` con el
 
 ### `GET /api/v1/host/render`
 
-Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desatendido (`AutoHostSaveName` configurado) el host deja de dibujar con el mundo cargado: la simulación sigue a 60 Hz, la red funciona igual y cada cliente dibuja lo suyo. Sin GPU, dibujar por CPU ocupa núcleos enteros aunque nadie mire la pantalla del host. Se dibuja igualmente en el título y la carga, con la pantalla de guardado abierta (`SaveGameMenu` no empieza a guardar hasta haberse dibujado) y mientras haya un préstamo de dibujado.
+Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desatendido (`AutoHostSaveName` configurado) el host deja de dibujar con el mundo cargado: la simulación sigue a 60 Hz, la red funciona igual y cada cliente dibuja lo suyo. Sin GPU, dibujar por CPU ocupa núcleos enteros aunque nadie mire la pantalla del host. Se dibuja igualmente en el título y la carga, con la pantalla de guardado o resumen de envíos abierta (`SaveGameMenu` no empieza a guardar hasta haberse dibujado, y `ShippingMenu` aloja su `SaveGameMenu` privado en el `outro`) y mientras haya un préstamo de dibujado.
 
 **Respuesta `200 OK` (`HostRenderStatusDto`):**
 ```json
@@ -407,7 +407,7 @@ Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desat
 }
 ```
 
-`Reason`: `Disabled` (opción desactivada), `Attended` (sin `AutoHostSaveName`: hay una persona de host), `WorldNotReady` (título o carga), `DrawRequiredMenu` (pantalla de guardado), `Lease` (préstamo vigente) o `Suppressed` (sin dibujar).
+`Reason`: `Disabled` (opción desactivada), `Attended` (sin `AutoHostSaveName`: hay una persona de host), `WorldNotReady` (título o carga), `DrawRequiredMenu` (pantalla de guardado o resumen de envíos con guardado privado), `Lease` (préstamo vigente) o `Suppressed` (sin dibujar).
 
 ### `POST /api/v1/host/render`
 
