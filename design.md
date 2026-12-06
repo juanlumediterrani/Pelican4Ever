@@ -11,7 +11,7 @@
 
 ## 1. Propósito, Alcance y Glosario Normativo
 
-**Pelican 4Ever** transforma **Stardew Valley 1.6.15+** (sobre **SMAPI 4.1+**) de un juego cooperativo de sesiones síncronas y jornadas de 14 minutos en un **mundo persistente en tiempo real (escala 1:1)** operado 24/7 para comunidades de **4 a 16 jugadores**.
+**Pelican 4Ever** transforma **Stardew Valley 1.6.15+** (sobre **SMAPI 4.1+** en PC/Linux; clientes **Android** probados en **Stardew Valley 1.6.15.3** con **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** de NRTnarathip, **solo modo cliente**) de un juego cooperativo de sesiones síncronas y jornadas de 14 minutos en un **mundo persistente en tiempo real (escala 1:1)** operado 24/7 para comunidades de **4 a 16 jugadores**.
 
 ### 1.1 Concepto Nuclear y Escala
 
@@ -22,9 +22,10 @@
 ### 1.2 Fuera de Alcance
 
 * Clientes vanilla sin SMAPI ni modpack requerido (`RequiredClientMods`).
+* Ejecución en modo anfitrión/servidor desde Android (Android está soportado únicamente en **modo cliente**, ver [guía de cliente Android](docs/despliegue/cliente-android.md)).
 * Anti-cheat criptográfico contra modificación arbitraria de la DLL local del cliente más allá de la validación de modpack, firma de dispositivo e invariantes autoritativos en el Host.
 * Almacenamiento de secretos del servidor o tokens de Discord/API en la configuración de los clientes.
-* Restauración en caliente de partidas sin detener el proceso del juego (siempre se ejecuta fuera de línea vía `Putre` / `saves.restore`, [ADR-0010](docs/adr/0010-fail-closed-health-and-backup-contract.md)).
+* Restauración en caliente de partidas sin detener el proceso del juego (siempre se ejecuta fuera de línea vía `Putre` / `saves.restore`, [ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md)).
 * Soporte oficial en producción para `FarmSlotCount > 8` hasta completar y validar el banco de carga (`LIVE-2503` / `PUTRE-401`).
 
 ### 1.3 Definiciones y Glosario
@@ -40,7 +41,7 @@
 | **Anexo de Residencia** | Expansión privada adquirible de `40×32` casillas y entrada única generada con tilesets vanilla ([ADR-0009](docs/adr/0009-annex-vanilla-composition.md)), hasta `MaxAnnexesPerResidence = 2` por parcela. |
 | **Co-Residencia (`Owner` / `Tenant`)** | Convivencia de un Propietario (`OwnerId`) y hasta 1 Inquilino (`TenantId`) en la misma residencia compartiendo edificios y animales mientras mantienen cartera, correo, paquetes, XP y minas individuales. |
 | **Pedido Diferido por Buzón** | Encargo 24/7 a tiendas del valle desde cualquier buzón de residencia/portal con cobro inmediato y materialización física (paquete exclusivo del comprador, andamio o animal) a las `12:00` reales del día objetivo. |
-| **Modo `Lockdown` (*Fail-Closed*)** | Estado propuesto ([ADR-0010](docs/adr/0010-fail-closed-health-and-backup-contract.md)) en el que `ModEntry` bloquea la carga de la partida y las conexiones entrantes si falla algún parche `Security`/`Integrity` o si la versión del juego no está verificada. |
+| **Modo `Lockdown` (*Fail-Closed*)** | Estado propuesto ([ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md)) en el que `ModEntry` bloquea la carga de la partida y las conexiones entrantes si falla algún parche `Security`/`Integrity` o si la versión del juego no está verificada. |
 
 ---
 
@@ -48,7 +49,7 @@
 
 1. **Reloj 1:1 sin desmayo punitivo en madrugada:** Un día real equivale a un día de juego; los jugadores noctámbulos pueden jugar en `NightHold` (`2550`) sin perder su jornada por reloj ni bloquear el cambio de fecha de las `02:00 AM`.
 2. **Autoridad estricta en el Host con cliente verificado:** Todo estado persistente compartido o sensible vive en `ServerWorldState` en el Host. Los clientes aportan interfaz local y su identidad criptográfica de dispositivo.
-3. **Progreso individual dentro de un mundo comunitario:** El Centro Cívico, Museo, Joja, pisos mineros e Insectario son comunitarios; el dinero, `Shipping Bin`, saciedad, habilidades, correo, paquetes y relaciones con NPCs son individuales (incluso entre co-residentes).
+3. **Progreso individual dentro de un mundo comunitario:** El Centro Cívico, el Museo, Joja y los pisos mineros son comunitarios. El dinero, `Shipping Bin`, la saciedad, las habilidades, el correo, los paquetes, las relaciones con NPCs y el progreso del Insectario son individuales (incluso entre co-residentes).
 4. **Ritmo de sesiones de 30–90 minutos:** La combinación de energía regenerable offline, saciedad con vaciado continuo de 4 horas, *«Bien comido»* sentado y freno selectivo de actividades no acotadas por calendario ([ADR-0008](docs/adr/0008-skill-economy-rebalance.md)) recompensa sesiones frecuentes frente al farmeo infinito.
 5. **Operación 24/7 *fail-closed* y observable por agentes:** El servidor no debe degradarse en silencio ante roturas de parches o bloqueos del hilo de juego; toda anomalía debe detener la exposición insegura o exponerse fuera del hilo principal para que `Putre` alerte o reinicie automáticamente.
 
@@ -96,16 +97,20 @@
 | :--- | :--- |
 | **Economía y Cajas de Envío** | **Individual** (`team.useSeparateWallets = true`, `personalShippingBin`), incluso entre co-residentes. |
 | **Parcela, Casa, Edificios y Animales** | **Individual por parcela** (`Pelican4Ever_Farm_01..16`), compartida únicamente entre `OwnerId` y `TenantId` de esa parcela. |
-| **Centro Cívico / Museo / Joja / Insectario (NITV)** | **Compartido (comunitario)** para todo el servidor. |
+| **Centro Cívico / Museo / Joja** | **Compartido (comunitario)** para todo el servidor. |
+| **Insectario (NITV y Wild Animals)** | **Individual** en capturas, donaciones, colección visible, desbloqueos y recompensas. Cada personaje puede donar la misma especie y reclamar una vez cada recompensa que desbloquee con sus propias donaciones. |
 | **Ascensor de las Minas, Correo, Paquetes y XP** | **Individual** por jugador. Los pisos de mina son compartidos; los cofres de recompensa de mina son personales. |
 | **Relaciones con NPCs** | **Individual** por jugador, sin decaimiento en estado `Offline_*`. |
+
+El anfitrión y cada cliente deben ejecutar la versión de Pelican 4Ever que incluye este cambio. En partidas existentes, el historial compartido de donaciones de NITV se conserva en el mapa como registro antiguo. Como ese historial carece de autoría, cada personaje empieza su registro personal donando sus propios ejemplares. Las recompensas ya cobradas siguen registradas en el personaje. Los cobros antiguos se identificaban por objeto, por lo que se consideran cobrados los premios que coincidan con ese objeto.
 
 ### 4.4. Plaza Central, Residencias, Anexos, Co-Residencia y Buzón
 
 * **Topología declarativa ([ADR-0003](docs/adr/0003-declarative-farm-slots.md), [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md)):** Hasta 16 residencias (`Pelican4Ever_Farm_01..16`) con `AlwaysActive = true` y 8 tipos oficiales de granja, conectadas mediante la Plaza Central (`Farm`, 4 portales) y la cadena de puentes `Pelican4Ever_Bridge_1..3` (`35×30`, 4 portales cada uno), con enrutamiento espacial coherente (`SpatialWarpRouter`) y *culling* dinámico para clientes en las ubicaciones desocupadas.
 * **Anexos 40×32 ([ADR-0009](docs/adr/0009-annex-vanilla-composition.md)):** Cada residencia puede adquirir hasta `MaxAnnexesPerResidence = 2` anexos temáticos (`FirstAnnexPriceMultiplier = 0.4`, `SecondAnnexPriceMultiplier = 1.0`) con cueva individual (`PrivateFarmCaves`).
+* **Mapas TMX paralelos ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md)):** Todo mapa que el mod genera o modifica en memoria (Granja Host, gates de `Town`, puentes `1..15` y los 24 anexos) dispone de una copia `.tmx` exportada con el mismo código de generación (`tools/MapRenderer exporttmx`), validada por ida y vuelta con el lector TMX de SMAPI y editable en Tiled sin pisar retoques manuales.
 * **Visitas y permisos (`VisitorGuardModule`):** El propietario fija `Locked`, `Friends` o `Public` y `VisitorsCanEdit`. Los visitantes sin permiso de edición tienen bloqueadas herramientas destructivas, apertura de cofres/paquetes y colocación/retirada de objetos o terrarios, permitiéndose regar (según política), pescar, usar honda o capturar fauna NITV con redes.
-* **Co-Residencia (Épica 23):** Cada parcela admite hasta 1 inquilino (`TenantId`) solicitado y gestionado desde el buzón exterior. El inquilino comparte casa (`_Home` con 2 camas y despertar diferenciado), mejoras, bodega, cueva, invernadero, anexos y gestión/posesión de edificios y animales (`Robin`, `Mago`, `Marnie`, `AnimalPage`), con su propia mascota posible, evacuación segura al expulsar y traspaso automático de propiedad si el propietario libera la parcela.
+* **Co-Residencia (Épica 23):** Cada parcela admite hasta 1 inquilino (`TenantId`) solicitado y gestionado desde el buzón exterior. El inquilino comparte casa (`_Home` con 2 camas y despertar diferenciado), mejoras, bodega, cueva, invernadero, anexos, muebles de la casa y gestión/posesión de edificios, animales y mascotas (`Robin`, `Mago`, `Marnie`, `AnimalPage`), que pertenecen a la residencia ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md)), evacuación segura al expulsar y traspaso automático de propiedad si el propietario libera la parcela.
 * **Pedidos por buzón a las `12:00` (Épica 22):** Desde buzones de puerta o residencia se puede encargar 24/7 a tiendas del valle; el pago se cobra en el acto y la entrega se materializa a las `12:00` reales del día objetivo (nunca durante `NightHold`) en forma de paquetes exclusivos del comprador, andamios o animales.
 
 ### 4.5. Vida Urbana, Mascotas, Chat e Intersección con Mods
@@ -119,7 +124,7 @@
 
 * **Identidad ECDSA P-256 ([ADR-0007](docs/adr/0007-dispositivo-identidad-y-acceso-seguro.md)):** Saludo `P4E\x02` en Lidgren independiente de la IP, emparejamiento por código temporal (`PairingInviteTtlHours = 72`) y comprobación de `RequiredClientMods`.
 * **Protocolo de admisión de 2 cupos (`ProbationTelemetryModule`):** **Putre** abre tickets temporales en `#pelican-gate` (`MaxConcurrentPutreSlots = 2`), evalúa telemetría conductual escalonada y puede aplicar lista negra irrevocable por Putre (solo revocable por el dueño).
-* **API de Anfitrión y Contrato de Resiliencia ([ADR-0010](docs/adr/0010-fail-closed-health-and-backup-contract.md)):** Endpoints loopback (`/api/v1/host/*`) despachados en el hilo principal, complementados en Épica 25 con `/api/v1/host/health` sin bloqueo de hilo, arranque *fail-closed*, watchdog `sd_notify` y manifiesto `p4e-backup.json` para sincronización S3 y `saves.restore` por Putre.
+* **API de Anfitrión y Contrato de Resiliencia ([ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md)):** Endpoints loopback (`/api/v1/host/*`) despachados en el hilo principal, complementados en Épica 25 con `/api/v1/host/health` sin bloqueo de hilo, arranque *fail-closed*, watchdog `sd_notify` y manifiesto `p4e-backup.json` para sincronización S3 y `saves.restore` por Putre.
 
 ---
 
@@ -171,7 +176,7 @@
 | `RF-25` | Hacer cumplir políticas de acceso residencial (`Locked`, `Friends`, `Public`, `VisitorsCanEdit`) en Host y cliente bloqueando herramientas destructivas y cofres a visitantes. | Alta |
 | `RF-26` | Permitir co-residencia de 1 Propietario y hasta 1 Inquilino mediante solicitudes, invitaciones, aceptación, abandono y expulsión desde el buzón exterior del portal. | Alta |
 | `RF-27` | Desacoplar la `Cabin` técnica de login del hogar compartido (`Pelican4Ever_Farm_XX_Home` con 2 camas y despertar diferenciado) para evitar colisiones entre co-residentes. | Alta |
-| `RF-28` | Compartir entre Propietario e Inquilino construcción (`Robin`, `Mago`), animales (`Marnie`, `AnimalPage`), bodega y anexos manteniendo individuales carteras, correo, paquetes, XP y minas. | Alta |
+| `RF-28` | Compartir entre Propietario e Inquilino la casa y sus muebles, construcción (`Robin`, `Mago`), animales (`Marnie`, `AnimalPage`), mascotas, bodega y anexos manteniendo individuales carteras, correo, paquetes, XP, relaciones y minas ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md)). | Alta |
 | `RF-29` | Evacuar al ex-inquilino si la puerta es `Locked`, redirigir sus paquetes pendientes al finalizar el inquilinato y transferir la titularidad (`OwnerId = TenantId`) si el propietario libera la parcela. | Alta |
 | `RF-30` | Habilitar pedidos 24/7 a tiendas desde buzones con cobro inmediato y entrega física a las `12:00` reales (bloqueada en `NightHold`) en paquetes exclusivos del comprador. | Alta |
 
@@ -182,7 +187,7 @@
 | `RF-31` | Simular *micro-wandering* autónomo de aldeanos ($\pm 2$ casillas cada 45–90 s a mitad de velocidad) evitando colisiones y `Warps`. | Media |
 | `RF-32` | Ejecutar festivales desacoplados en ventana de tarde/noche (`1800–2350`), reprogramables por fecha (`p4e_festival_move`), con entrada/salida libre y sin pausar el reloj. | Media |
 | `RF-33` | Gestionar tandas por inscripción en festivales competitivos, ceremonias automáticas (`20:45` aviso / `21:00` inicio) y premios diferidos (`PendingFestivalPrizes`). | Media |
-| `RF-34` | Desbloquear el evento de adopción de mascota propia para clientes al construir un `Pet Bowl`, vinculándola al cuenco y al jugador. | Media |
+| `RF-34` | Desbloquear el evento de adopción de mascota propia para clientes al construir un `Pet Bowl`, vinculándola al cuenco y a la residencia (cualquier residente puede adoptar, [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md)). | Media |
 | `RF-35` | Garantizar compatibilidad con *Nature In The Valley*: biomas `"0"`..`"3"` en `Pelican4Ever.NITVCompat`, exclusión de `"NatCSpeedN"` del escalado `85.7x` y permiso de redes NITV en visitas sin alterar terrarios. | Media |
 | `RF-36` | Soportar chat multicanal (`/l`, `/g`, `/w`) acoplable con `PelicanChat`, mercado vecinal con depósito en garantía, modo `AgentHost` y cosméticos `Dr4co`/`Putre`. | Media |
 
@@ -194,8 +199,8 @@
 | `RF-38` | Validar en handshake la versión del mod y la lista exacta de mods requeridos (`RequiredClientMods` en `ClientVersionGuardModule`). | Alta |
 | `RF-39` | Operar el protocolo de admisión de 2 cupos (`MaxConcurrentPutreSlots = 2`), telemetría conductual (`ProbationTelemetryModule`) y lista negra irrevocable por Putre. | Alta |
 | `RF-40` | Exponer la API REST de anfitrión (`/api/v1/host/*` y `HostEventLog`), incluyendo comandos whitelisted y reinicio controlado (`p4e_safe_restart`). | Alta |
-| `RF-41` | (*Propuesto ADR-0010 / Épica 25*) Declarar cada parche Harmony en `PatchRegistry` (`Security`, `Integrity`, `Experience`) y entrar en `Lockdown` *fail-closed* si falla alguno crítico o si la versión del juego no está en `VerifiedGameVersions`. | Alta |
-| `RF-42` | (*Propuesto ADR-0010 / Épica 25*) Exponer `GET /api/v1/host/health` fuera del hilo del juego, emitir pulsos `WATCHDOG=1` vía `sd_notify` y generar manifiestos `p4e-backup.json` en cada copia. | Alta |
+| `RF-41` | (*Propuesto ADR-0013 / Épica 25*) Declarar cada parche Harmony en `PatchRegistry` (`Security`, `Integrity`, `Experience`) y entrar en `Lockdown` *fail-closed* si falla alguno crítico o si la versión del juego no está en `VerifiedGameVersions`. | Alta |
+| `RF-42` | (*Propuesto ADR-0013 / Épica 25*) Exponer `GET /api/v1/host/health` fuera del hilo del juego, emitir pulsos `WATCHDOG=1` vía `sd_notify` y generar manifiestos `p4e-backup.json` en cada copia. | Alta |
 
 ---
 
@@ -211,10 +216,10 @@
 | `RNF-06` | **Superficie de Red y Cero Secretos en Clientes** | El único puerto público es `24642/udp`; la API REST (`AdminApiPort = 8085` por defecto, loopback) no se expone al exterior salvo configuración explícita, y los clientes nunca almacenan tokens de API ni de Discord. |
 | `RNF-07` | **Integridad de Rollover y Checkpoints** | Toda copia diaria y checkpoint verifica SHA-256 por fichero; `RolloverDayGuard` previene doble ejecución de penalizaciones y ningún día avanza si falla la copia o el cierre ordenado. |
 | `RNF-08` | **Operación Headless y Presupuesto de Cómputo** | El host dedicado soporta render suprimido (`HeadlessRenderModule` sobre `Xvfb`), operando en la VM de producción objetivo de `2 vCPU`, `LP_NUM_THREADS=1`, `Nice=5` y `MemoryMax=4G`. |
-| `RNF-09` | **Arranque *Fail-Closed* (Propuesto ADR-0010)** | Cualquier fallo en parches `Security`/`Integrity` o versión fuera de `VerifiedGameVersions` (`["1.6.15"]`) y `MinimumSmapiVersion` (`4.1.0`) impide cargar `AutoHostSaveName` y bloquea conexiones sin depender de parches Harmony, salvo excepción nominal en `LockdownOverride`. |
-| `RNF-10` | **Salud Observable Sin Bloqueo de Hilo (Propuesto ADR-0010)** | `GET /api/v1/host/health` responde desde el hilo HTTP en `< 50 ms` sin pasar por `MainThreadActionQueue`, exponiendo `Status`, `SecondsSinceLastTick`, `SaveLoaded`, `Lockdown.Reasons[]` y `Patches.Failed[]`. |
-| `RNF-11` | **Detección de Cuelgues por Watchdog (Propuesto ADR-0010)** | Si `NOTIFY_SOCKET` existe, envía `WATCHDOG=1` cada `15 s` solo mientras `SecondsSinceLastTick <= HangThresholdSeconds` (`120 s`); `systemd` configura `WatchdogSec=180` y `NotifyAccess=all`. |
-| `RNF-12` | **Vigilancia por Monitor Negativo en Putre (Propuesto ADR-0010)** | `Putre` sondea `/api/v1/host/health` cada `60 s`, silencia estados nominales `Ok` y emite `owner.alert` únicamente en transiciones a `Lockdown`, `Degraded`, cuelgue, caída o fallo de backup y su recuperación. |
-| `RNF-13` | **Contrato de Copias y Retención S3 (Propuesto ADR-0010)** | Cada copia incluye `p4e-backup.json` (`FormatVersion = 1`) con rotación local por defecto `BackupRetentionDays = 14` y `CheckpointRetention = 12`; Putre ejecuta `aws s3 sync` sin `--delete` tras cada `backup.created` y la caducidad se gestiona en IaC. |
-| `RNF-14` | **Restauración Verificada Offline (Propuesto ADR-0010)** | `saves.restore` (nivel 2 en Putre) detiene el juego, valida `p4e-backup.json` y SHA-256, mueve la partida previa a `Pelican4Ever_Backups/pre-restore/<UTC>/` sin borrar datos, copia la elegida y exige `health.Status == "Ok"`, `SaveLoaded == true` y `TotalGameDays` coherente. |
-| `RNF-15` | **Validación Empírica de Escala (Propuesto ADR-0010)** | `FarmSlotCount > 8` no se declara soportado en producción hasta medir tamaño de guardado, duración de `SaveGame.Save()`, `LastCheckpointLongestTickMs`, ancho de banda y densidad NITV con 8, 12 y 16 *farmhands* sintéticos (`LIVE-2503` / `PUTRE-401`). |
+| `RNF-09` | **Arranque *Fail-Closed* (Propuesto ADR-0013)** | Cualquier fallo en parches `Security`/`Integrity` o versión fuera de `VerifiedGameVersions` (`["1.6.15"]`) y `MinimumSmapiVersion` (`4.1.0`) impide cargar `AutoHostSaveName` y bloquea conexiones sin depender de parches Harmony, salvo excepción nominal en `LockdownOverride`. |
+| `RNF-10` | **Salud Observable Sin Bloqueo de Hilo (Propuesto ADR-0013)** | `GET /api/v1/host/health` responde desde el hilo HTTP en `< 50 ms` sin pasar por `MainThreadActionQueue`, exponiendo `Status`, `SecondsSinceLastTick`, `SaveLoaded`, `Lockdown.Reasons[]` y `Patches.Failed[]`. |
+| `RNF-11` | **Detección de Cuelgues por Watchdog (Propuesto ADR-0013)** | Si `NOTIFY_SOCKET` existe, envía `WATCHDOG=1` cada `15 s` solo mientras `SecondsSinceLastTick <= HangThresholdSeconds` (`120 s`); `systemd` configura `WatchdogSec=180` y `NotifyAccess=all`. |
+| `RNF-12` | **Vigilancia por Monitor Negativo en Putre (Propuesto ADR-0013)** | `Putre` sondea `/api/v1/host/health` cada `60 s`, silencia estados nominales `Ok` y emite `owner.alert` únicamente en transiciones a `Lockdown`, `Degraded`, cuelgue, caída o fallo de backup y su recuperación. |
+| `RNF-13` | **Contrato de Copias y Retención S3 (Propuesto ADR-0013)** | Cada copia incluye `p4e-backup.json` (`FormatVersion = 1`) con rotación local por defecto `BackupRetentionDays = 14` y `CheckpointRetention = 12`; Putre ejecuta `aws s3 sync` sin `--delete` tras cada `backup.created` y la caducidad se gestiona en IaC. |
+| `RNF-14` | **Restauración Verificada Offline (Propuesto ADR-0013)** | `saves.restore` (nivel 2 en Putre) detiene el juego, valida `p4e-backup.json` y SHA-256, mueve la partida previa a `Pelican4Ever_Backups/pre-restore/<UTC>/` sin borrar datos, copia la elegida y exige `health.Status == "Ok"`, `SaveLoaded == true` y `TotalGameDays` coherente. |
+| `RNF-15` | **Validación Empírica de Escala (Propuesto ADR-0013)** | `FarmSlotCount > 8` no se declara soportado en producción hasta medir tamaño de guardado, duración de `SaveGame.Save()`, `LastCheckpointLongestTickMs`, ancho de banda y densidad NITV con 8, 12 y 16 *farmhands* sintéticos (`LIVE-2503` / `PUTRE-401`). |

@@ -314,7 +314,7 @@ Tareas analizadas técnicamente contra el motor decompilado de **Stardew Valley 
     3. En una residencia salvaje los monstruos escalan con el nivel del dueño.
     4. Los pararrayos de las residencias producen pilas en días de tormenta.
     5. Cada punto pendiente queda implementado o descartado explícitamente en esta tarea.
-  * **Pruebas en vivo:** comandos de host `p4e_farm_found`, `p4e_farm_tp`, `p4e_farm_inspect`, `p4e_farm_spawn`, `p4e_lightning`, `p4e_weather` y `p4e_skill` (`FarmTestCommandsModule`, con `EnableTestCommands`). Guía y casos en `docs/archive/pruebas-residencias.md`.
+  * **Pruebas en vivo:** comandos de host `p4e_farm_found`, `p4e_farm_tp`, `p4e_farm_inspect`, `p4e_farm_spawn`, `p4e_lightning`, `p4e_weather` y `p4e_skill` (`FarmTestCommandsModule`, con `EnableTestCommands`). Guía y casos en `docs/pruebas-residencias.md`.
 
 ---
 
@@ -465,6 +465,21 @@ Tareas analizadas técnicamente contra el motor decompilado de **Stardew Valley 
     1. Con `AutoHostSaveName`, el servidor arrancado sin intervención abre esa partida como anfitrión; si no existe, no abre otra y lo registra (test de `AutoHostLogic`).
     2. Sin `AutoHostSaveName`, el comportamiento actual no cambia (el módulo no se suscribe a eventos).
     3. `RestartExitsProcess` sin `AutoHostSaveName` es un error de configuración (test).
+
+- [x] **TASK-806: Servidor desatendido sin dibujado (`HeadlessRenderModule`), préstamos de renderizado y consola SMAPI**
+  * **Contexto:** En servidores sin GPU dedicada (AWS `m7i-flex.large` o instancias locales sobre `Xvfb` con `llvmpipe`) bajo `systemd`, el proceso quemaba núcleos enteros en dos tareas inútiles: el bucle de lectura de consola de SMAPI sobre `/dev/null` (`EOF` infinito, ~98–100 % CPU) y el bucle `Draw()` por software a 60 FPS (~94 % CPU en 2 vCPU; ~191 % CPU repartido en `llvmpipe-0..7` en la máquina local `PID 67308`, sumando ~313 % CPU total). Limitar los FPS (`Pelican-4Ever#4`) descartado porque frena `Update()` y a los NPCs.
+  * **Análisis Técnico:**
+    - `HeadlessRendering` (`true` por defecto en `ServerConfig`): cuando hay `AutoHostSaveName`, `HeadlessRenderModule` invoca `GameRunner.instance?.SuppressDraw()` en cada `UpdateTicked` manteniendo la simulación y la red a 60 Hz.
+    - `HostRenderPolicy.Decide` (Core, 100 % pura con tests en `HeadlessRenderTests`): dibuja únicamente en pantalla de título/carga (`WorldNotReady`), con `SaveGameMenu` abierto (`DrawRequiredMenu`, ya que `SaveGameMenu.update` no inicia `SaveGame.Save()` hasta que `draw()` fija `hasDrawn = true`), o mientras exista un préstamo vigente (`Lease`, 1–120 min por solicitante en `HostRenderLeaseRegistry`).
+    - Superficie de préstamos: `GET`/`POST /api/v1/host/render`, comando `p4e_render [status|<min>|off]`, sucesos `host.render.lease.granted`/`host.render.lease.released` y API de mod `PelicanApi` (`RequestRendering`, `ReleaseRendering`, `IsHostDrawing`). Las capturas `takeMapScreenshot` del puente de Voyager usan su propio `RenderTarget2D` y no requieren préstamo.
+    - Consola SMAPI bajo `systemd`: documentado `Mods/SMAPI-config.json` con `{ "ListenForConsoleInput": false }` en `docs/servidor-persistente.md`.
+    - **Nota de frontera con Stardew Voyager (`SV-137`):** en Pelican 4Ever `HostRenderPolicy` exige `AutoHostSaveName` no vacío (`Attended` en caso contrario) para no apagar la pantalla a un anfitrión humano. Las instancias de campaña o bancos de pruebas de Stardew Voyager que corren sin `AutoHostSaveName` aplican la misma supresión de dibujado y `SMAPI-config.json` desde `Dr4coVoyagerBridge` (`SV-137`), coordinándose con `PelicanApi` cuando ambos mods conviven.
+  * **Prioridad:** Alta
+  * **Criterios de Aceptación:**
+    1. Servidor desatendido con mundo cargado suprime `Draw` salvo en `SaveGameMenu` o préstamo activo (cubierto en `HeadlessRenderTests`).
+    2. `GET`/`POST /api/v1/host/render` documentados en `docs/host-api.md` y validados en `HostApiContractTests`.
+    3. Guía de CPU (`ListenForConsoleInput: false` y `HeadlessRendering`) documentada en `docs/servidor-persistente.md`.
+  * **Resolución:** Implementado en `dd3410e` (PR #5 `83cc3ba`).
 
 ---
 
@@ -1991,7 +2006,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
 - [x] **TASK-2102: Curva diaria de experiencia — parche y contador autoritativo**
   * **Prioridad:** Alta
   * **Dependencias:** TASK-2101, TASK-301.
-  * **Resolución:** Verificados el parche autoritativo de `gainExperience`, la barrera de checkpoints con 50 XP de Pesca retenida y liberada al concluir (`pending=0->1->0`), la restauración del respaldo del checkpoint (`Foraging=285`, `Mining=150`, sin la XP posterior en tránsito), la captura real de criaturas de *Nature in the Valley* (`0→15` y cruce del tope `295→301` con `Remainder=0.75`), la supervivencia exacta tras desconexión/reconexión y el reinicio al cambiar de día en [el informe de prueba](docs/adr-0008-live-verification-2026-11-14.md).
+  * **Resolución:** Verificados el parche autoritativo de `gainExperience`, la barrera de checkpoints con 50 XP de Pesca retenida y liberada al concluir (`pending=0->1->0`), la restauración del respaldo del checkpoint (`Foraging=285`, `Mining=150`, sin la XP posterior en tránsito), la captura real de criaturas de *Nature in the Valley* (`0→15` y cruce del tope `295→301` con `Remainder=0.75`), la supervivencia exacta tras desconexión/reconexión y el reinicio al cambiar de día en [el informe de prueba](docs/verifications/adr-0008-live-verification-2026-11-14.md).
   * **Descripción:** Parchear `Farmer.gainExperience(int which, int howMuch)` con un prefijo que solo actúe sobre el jugador local y sustituya `howMuch` por el resultado de TASK-2101. Guardar en `PlayerRecord` el XP ganado hoy por habilidad, el resto fraccionario y el día de juego al que pertenecen, con el mismo patrón que la Saciedad: el cliente informa al host, el host lo acota y lo persiste en `ServerWorldState`, y el cliente lo recupera al reconectar. El contador se reinicia al cambiar el día de juego.
   * **Criterios de aceptación:**
     1. Un *farmhand* que supera el cupo de Pesca, se desconecta y vuelve el mismo día sigue en la parte reducida de la curva.
@@ -2004,7 +2019,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
 - [x] **TASK-2103: Pesca — tiempo hasta la picada y duración del minijuego**
   * **Prioridad:** Media
   * **Dependencias:** Ninguna.
-  * **Resolución:** Verificados en vivo con host y *farmhand* (`2.5` y `1.5`): picada `2,50×` sin cebo (`21.656→54.141 ms`) y con cebo (`14.438→36.094 ms`); exención de estanques poblados (`1.000 ms` frente a `36.094 ms` en vacío) y concursos/minijuegos de festival; captura (`501→750` ticks, `1,497×`), escape (`330→496` ticks, `1,503×`) y concurso de festival (`501` ticks) en [el informe de prueba](docs/adr-0008-live-verification-2026-11-14.md).
+  * **Resolución:** Verificados en vivo con host y *farmhand* (`2.5` y `1.5`): picada `2,50×` sin cebo (`21.656→54.141 ms`) y con cebo (`14.438→36.094 ms`); exención de estanques poblados (`1.000 ms` frente a `36.094 ms` en vacío) y concursos/minijuegos de festival; captura (`501→750` ticks, `1,497×`), escape (`330→496` ticks, `1,503×`) y concurso de festival (`501` ticks) en [el informe de prueba](docs/verifications/adr-0008-live-verification-2026-11-14.md).
   * **Descripción:** Añadir `FishingBiteTimeMultiplier` (`2.5`) y `FishingMinigameDurationMultiplier` (`1.5`). El primero se aplica como postfix al resultado de `FishingRod.calculateTimeUntilFishingBite`, salvo cuando el anzuelo cae en un estanque de peces con ocupantes. El segundo escala, en `BobberBar.update`, la variación por tick de `distanceFromCatching` dividiéndola entre el multiplicador, tanto al subir como al bajar.
   * **Criterios de aceptación:**
     1. Con cebo y sin cebo, el tiempo medio hasta la picada medido en partida es unas 2,5 veces el de vanilla.
@@ -2016,7 +2031,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
 - [x] **TASK-2104: Minas — probabilidad de escalera por piedra y por monstruo**
   * **Prioridad:** Media
   * **Dependencias:** Ninguna.
-  * **Resolución:** Verificados en piso 3 (piedras: `35→13` y última piedra garantizada) y en piso 6 en serie limpia de 200 ensayos (`monsterDrop`: `22` en vanilla `0,15`, `13` con `0,08` y `38` con `+0,07` de la estatua del enano), así como la sincronización cliente→host de una escalera generada por el *farmhand* (`UndergroundMine6`, `x=3, y=18, idx=173`), en [el informe de prueba](docs/adr-0008-live-verification-2026-11-14.md). Transpilers documentados que conservan ramas garantizadas y revierten a vanilla con log ante cambios de IL.
+  * **Resolución:** Verificados en piso 3 (piedras: `35→13` y última piedra garantizada) y en piso 6 en serie limpia de 200 ensayos (`monsterDrop`: `22` en vanilla `0,15`, `13` con `0,08` y `38` con `+0,07` de la estatua del enano), así como la sincronización cliente→host de una escalera generada por el *farmhand* (`UndergroundMine6`, `x=3, y=18, idx=173`), en [el informe de prueba](docs/verifications/adr-0008-live-verification-2026-11-14.md). Transpilers documentados que conservan ramas garantizadas y revierten a vanilla con log ante cambios de IL.
   * **Descripción:** Añadir `MineStoneLadderChanceMultiplier` (`0.5`) y `MineMonsterLadderChance` (`0.08`). Aplicarlos a la tirada de escalera de `MineShaft.checkStoneForItems` y a la de `MineShaft.monsterDrop`, conservando la escalera garantizada al romper la última piedra, el `+0.07` de la estatua del enano y los pisos que exigen matar a todos los monstruos. Las probabilidades son literales dentro de ambos métodos: decidir en la tarea entre transpiler y veto probabilístico sobre `createLadderDown` / `createLadderAt`, y dejarlo anotado.
   * **Criterios de aceptación:**
     1. Ningún piso queda sin salida: romper la última piedra crea siempre la escalera.
@@ -2028,7 +2043,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
 - [x] **TASK-2105: Caverna Calavera — coste de energía por piso descendido**
   * **Prioridad:** Alta
   * **Dependencias:** Ninguna.
-  * **Resolución:** Verificados en vivo el pozo (`enterMineShaft`, pisos `121→126`, coste `−5,80`), la escalera fabricada `(BC)71` (`CheckForActionOnStaircase`, `126→127`, coste `−1,28`), el modo difícil (`SkullCavesDifficulty=1`, coste `−4,56`), el Festival del Desierto (activo, coste `−3,84`), el agotamiento sin bloqueo ni energía negativa, y las exenciones de Minas normales (`5→8`) y Volcán (`1→2`) en [el informe de prueba](docs/adr-0008-live-verification-2026-11-14.md).
+  * **Resolución:** Verificados en vivo el pozo (`enterMineShaft`, pisos `121→126`, coste `−5,80`), la escalera fabricada `(BC)71` (`CheckForActionOnStaircase`, `126→127`, coste `−1,28`), el modo difícil (`SkullCavesDifficulty=1`, coste `−4,56`), el Festival del Desierto (activo, coste `−3,84`), el agotamiento sin bloqueo ni energía negativa, y las exenciones de Minas normales (`5→8`) y Volcán (`1→2`) en [el informe de prueba](docs/verifications/adr-0008-live-verification-2026-11-14.md).
   * **Descripción:** Añadir `SkullCavernDescentBaseCost` (`1`) y `SkullCavernDescentDepthDivisor` (`25`). Cuando el jugador local llega a un piso de la Caverna más profundo que el anterior, restar de su energía la suma de `base + piso / divisor` de cada piso recorrido, con `piso = mineLevel − 120`. Cubre escaleras, pozos (`enterMineShaft` salta varios pisos) y escaleras fabricadas. La fórmula y la suma van en Core con pruebas. Si la energía no alcanza, queda en `0` y el jugador pasa a agotado; el descenso no se bloquea.
   * **Criterios de aceptación:**
     1. Bajar del piso 1 al 100 de uno en uno cuesta unos 300 puntos; una caída de 8 pisos cuesta lo mismo que bajar esos 8 pisos por escalera.
@@ -2041,7 +2056,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
 - [x] **TASK-2106: Multiplicadores de precio de pescado y minerales, y telemetría diaria**
   * **Prioridad:** Media
   * **Dependencias:** TASK-2102.
-  * **Resolución:** Corregida la sincronización de `PriceRules` de host a clientes en `EconomyModule` y la atribución de día durante los menús de mañana en `DailyGoldTelemetryModule` (`closingGameDay` entre `DayEnding` y `DayStarted`). Verificados en vivo ventas en `FishShop` y `Blacksmith`, envíos de caja, cartera individual con *farmhand* desconectado (`800g` y `750g`), cartera compartida con ambos conectados (`400g` y `1.150g` sin duplicaciones), idempotencia de reintentos (`files=2->2` y `files=4->4`) y 1.379 pruebas unitarias en verde en [el informe de prueba](docs/adr-0008-live-verification-2026-11-14.md).
+  * **Resolución:** Corregida la sincronización de `PriceRules` de host a clientes en `EconomyModule` y la atribución de día durante los menús de mañana en `DailyGoldTelemetryModule` (`closingGameDay` entre `DayEnding` y `DayStarted`). Verificados en vivo ventas en `FishShop` y `Blacksmith`, envíos de caja, cartera individual con *farmhand* desconectado (`800g` y `750g`), cartera compartida con ambos conectados (`400g` y `1.150g` sin duplicaciones), idempotencia de reintentos (`files=2->2` y `files=4->4`) y 1.379 pruebas unitarias en verde en [el informe de prueba](docs/verifications/adr-0008-live-verification-2026-11-14.md).
   * **Descripción:** Ampliar `Postfix_SellToStorePrice` con `FishPriceMultiplier` (categoría `-4`) y `MineralPriceMultiplier` (categorías `-2`, `-12` y `-15`), ambos `1.0`. Registrar en el log de eventos del host, una vez por rollover y jugador, el oro ganado en el día y el XP obtenido por habilidad (antes y después de la curva), para calibrar con datos reales.
   * **Criterios de aceptación:**
     1. Con los multiplicadores en `1.0` ningún precio cambia.
@@ -2217,7 +2232,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
    - **Conflicto 2 — Camas interiores (`ResidenceInteriorLogic`) y mejoras compartidas de la casa (`HouseUpgradeLevel` / `_Cellar`):** El layout base (`Pelican4Ever_Farm_XX_Home`) solo coloca una cama en `(9, 8)` y la mejora vanilla de Robin depende de `farmer.daysUntilHouseUpgrade` del dueño del `Cabin`. **Solución:** garantizar dos plazas de cama en `Pelican4Ever_Farm_XX_Home` con puntos de despertar diferenciados en `Prefix_ApplyWakeUpPosition` para Propietario e Inquilino, y sincronizar el nivel de mejora y el acceso a `_Cellar` sobre la estructura compartida de `Pelican4Ever_Farm_XX_Home` evitando dobles encargos simultáneos.
    - **Conflicto 3 — Culling de red (`LocationCullingLogic.ShouldKeepActive`):** Si el Propietario está desconectado y solo el Inquilino está conectado, las ubicaciones de la residencia deben permanecer activas. **Solución:** evaluar `ShouldKeepActive` con ambos IDs (`OwnerId` o `TenantId`).
    - **Conflicto 4 — Concurrencia en menús de Construcción y Animales (presencial y por buzón):** Ambos residentes pueden abrir Robin, el Mago o Marnie simultáneamente o encargar entregas diferidas a las `12:00`. **Solución:** sincronizar `PendingBuildingOrder` y `PendingAnimalOrder` de la residencia compartida a ambos residentes en `MailOrderModule.BroadcastOrdersSync`, impedir dos `PendingBuildingOrder` con `IsUpgrade == true` sobre el mismo edificio, y aplicar validación atómica en el Host para huella y `Postfix_AnimalHouse_IsFull` (`animalsThatLiveHere.Count + pendingInTransit`).
-   - **Conflicto 5 — Adopción de mascotas (`ClientPetAdoptionModule`):** `ResolveSlotOwnerId` asume actualmente un único `OwnerId` por parcela. **Solución:** permitir que cada residente (`OwnerId` o `TenantId`) pueda poseer su propio `PetBowl` asignado en la finca compartida y adoptar su mascota en Marnie.
+   - **Conflicto 5 — Adopción de mascotas (`ClientPetAdoptionModule`)** *(regla sustituida por [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md): las mascotas son de la residencia; ver `TASK-2902`)*: `ResolveSlotOwnerId` asume actualmente un único `OwnerId` por parcela. **Solución:** permitir que cada residente (`OwnerId` o `TenantId`) pueda poseer su propio `PetBowl` asignado en la finca compartida y adoptar su mascota en Marnie.
    - **Conflicto 6 — Cueva privada (`_Cave`), Invernadero (`_Greenhouse`) y Anexos (`AnnexPurchaseLogic`):** Extender las comprobaciones de `ModDataKeys.OwnerId` / `IsOwnedByPlayer` a `IsResident` para que ambos residentes compartan la cueva, el invernadero y la construcción/gestión de animales en todos los anexos de `ResidenceSlotId`.
    - **Conflicto 7 — Aislamiento de paquetes postales y protocolo de expulsión/mudanza segura:** Los cofres de pedido (`Pelican4Ever/MailPackageOwnerId`) continúan bloqueados exclusivamente para su comprador `order.PlayerId` antes de `VisitorGuardModule`. Si un inquilino es expulsado o abandona la residencia (online u offline), se le evacua al puente exterior si la puerta es `Locked`, se limpia su `LastSleepLocation` residencial para evitar que despierte encerrado y se redirigen sus `PendingMailItemOrder` pendientes para que ningún objeto o herramienta quede atrapado.
    - **Conflicto 8 — Liberación de parcela por el Propietario con inquilino activo:** Al liberar voluntariamente la residencia existiendo un `TenantId` activo, traspasar automáticamente la titularidad (`OwnerId = TenantId; TenantId = null`) para preservar la finca, edificios y animales compartidos del co-residente.
@@ -2409,22 +2424,30 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Descripción:**
     - Validar en servidor dedicado/LAN con Host + *farmhand*:
       1. Aparición de fauna en Plaza Central (`Farm`), puentes (`Pelican4Ever_Bridge_1..3`), residencias (`Foraging`, `Beach`, `Standard`), anexos y cuevas privadas (`_Cave`).
-      2. Viaje al Insectario desde `BusStop (28, 11)` (`NatWarpInsect`), retorno (`NatInValley_ReturnHome`), donación en `NIVInnerInsec` y replicación de `NatureInTheValley/Donated/*` entre jugadores.
+      2. Viaje al Insectario desde `BusStop (28, 11)` (`NatWarpInsect`), retorno (`NatInValley_ReturnHome`), donación en `NIVInnerInsec` y verificación del progreso personal entre jugadores.
       3. Evaluar si el multiplicador `Game1.numberOfPlayers()` en `locationCap` de NITV produce sobrepoblación local en servidores de 8–16 jugadores (documentar o mitigar mediante el fork local de NITV / parche Harmony si es necesario).
   * **Criterios de Aceptación:**
     1. Ningún warp de otro jugador limpia o corrompe las criaturas locales; la XP de captura respeta el cupo diario y el rollover/NightHold no producen errores en logs SMAPI.
   * **Resolución:** Desglosada en los backlogs de verificación para mantener separado el trabajo de desarrollo: la batería de pruebas vivas ejecutables por agentes queda recogida en `LIVE-2404` ([live-agent-tests-backlog.md](live-agent-tests-backlog.md)) y las pruebas de sesión con jugadores humanos en `TEST-2404` ([test-users-tasks.md](test-users-tasks.md)).
 
+- [x] **TASK-2412: Desacoplar la colección individual del Insectario del build modificado de NITV (`NitvProgression.cs`)**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Análisis Técnico:**
+    - `NitvProgression` exigía `MobileCreatureDonationMenu`, `TryGetInsectariumDonated` e `IsInsectariumDonated`. Los dos métodos no son de NITV: los añadió el parche histórico `NatureInTheValley_BugFixes.patch` (commit `525b23a` de Pelican-4Ever, 2026-11-06) y pasaron al fork local al reconstruirlo desde un DLL ya parcheado. El menú móvil tampoco existe en el NITV 1.3.4 publicado.
+    - Con el NITV 1.3.4 publicado, `GetMenu(..., throwOnError: true)` abortaba el parche completo y el host arrancaba `Degraded` (bloqueo de `LIVE-2404` del 2026-11-30).
+  * **Resolución:** `NitvProgression` ya no depende de métodos concretos de NITV. Recorre el ensamblado y redirige al `modData` del jugador cada acceso a `GameLocation.modData` usado con la clave `NatureInTheValley/Donated/`. Usa el `Farmer` o el `GameStateQueryContext` del método cuando existe y, si no, el jugador local. Si el build trae los métodos auxiliares, también los redirige. El menú móvil es opcional. Si falta alguno de los accesos imprescindibles (menú de donación, recompensas y las dos GSQ) o aparece un acceso a `modData` no reconocido, no se aplica nada. Verificado fuera del juego con Harmony y el runtime 6.0.32 del juego: 17 métodos redirigidos con el NITV 1.3.4 compilado desde `8AwA8/Nature-In-The-Valley` y los 13 de antes con el build del fork (`00b1af57…`). En ambos, la GSQ de donación devuelve `true` para quien donó y `false` para otro jugador. Pendiente: repetir `LIVE-2404` con el NITV publicado.
+
 ---
 
-### Épica 25: Resiliencia Operativa, Arranque Fail-Closed, Salud del Host y Contrato de Copias ([ADR-0010](docs/adr/0010-fail-closed-health-and-backup-contract.md))
+### Épica 25: Resiliencia Operativa, Arranque Fail-Closed, Salud del Host y Contrato de Copias ([ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md))
 > **Objetivo:** Eliminar los fallos silenciosos en operación 24/7 cerrando la brecha entre la lógica del mod y la operación de la VM: arranque *fail-closed* si falla algún parche Harmony crítico o si cambia la versión del juego/SMAPI, endpoint de salud observable aunque el hilo del juego se cuelgue, watchdog systemd, contrato explícito de manifiesto y retención de copias, e instrumentación para medir el escalado real a 8–16 jugadores.
 >
 > **Frontera entre repositorios:** En este backlog viven las tareas del mod y del runtime en **Pelican 4Ever** (`TASK-2501`..`TASK-2506`). El sondeo negativo en la VM, el `WatchdogSec` de las unidades de producción, la fijación de `steamcmd`, la subida automática a S3 y `saves.restore` viven en el repositorio hermano **`Putre`** (`PUTRE-101`..`PUTRE-401` en `../Putre/backlog.md`). Las pruebas vivas ejecutables por agentes viven en [live-agent-tests-backlog.md](live-agent-tests-backlog.md) (`LIVE-2501`..`LIVE-2503`).
 
 - [x] **TASK-2501: Registro centralizado de parches Harmony (`PatchRegistry`) y política pura de criticidad (`PatchHealthPolicy`) en `Pelican4Ever.Core`**
   * **Prioridad:** Crítica
-  * **Dependencias:** Ninguna (base: [ADR-0010](docs/adr/0010-fail-closed-health-and-backup-contract.md)).
+  * **Dependencias:** Ninguna (base: [ADR-0013](docs/adr/0013-fail-closed-health-and-backup-contract.md)).
   * **Resolución:** Implementado en `Pelican4Ever.Core/Admin/PatchHealthPolicy.cs` y `Pelican4Ever/Framework/PatchRegistry.cs` (`ModContext.Patch` + `ModContext.EvaluateHealth`); todos los parches Harmony de `Pelican4Ever/Modules/*.cs` migrados con criticidad explícita y cubiertos en `Pelican4Ever.Tests/PatchHealthPolicyTests.cs`.
 
 - [x] **TASK-2502: Arranque fail-closed (`Lockdown`), lista de versiones verificadas (`VerifiedGameVersions`) y excepción auditable (`LockdownOverride`)**
@@ -2580,7 +2603,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Dependencias:** TASK-2407.
   * **Descripción:**
     - Auditar el código que lee o escribe el estado de un puente desde fuera de él (buzones, portales, catálogo `/residencias`, vagoneta).
-    - Si no hay dependencias, registrar los puentes `1..3` sin `AlwaysActive`; si las hay, documentarlas y dejar la migración para la [épica de concurrencia](#concurrencia-v06).
+    - Si no hay dependencias, registrar los puentes `1..3` sin `AlwaysActive`; si las hay, documentarlas y dejar la migración para la Épica 25.
   * **Criterios de aceptación:**
     1. Resultado de la auditoría anotado en esta tarea.
     2. Si se migra: un cliente fuera de los puentes no recibe sus ubicaciones al conectar y todo lo verificado en la Épica 10 sigue funcionando.
@@ -2595,7 +2618,7 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Criterios de aceptación:**
     1. Tabla de medidas para 16, 32 y 64 residencias publicada en `docs/`.
     2. `FarmSlotCount = 64` queda documentado como soportado o experimental según los umbrales.
-  * **Resolución:** Medición ejecutada sobre la VM AWS de referencia (`i-053e53c1536f541fd`, `Pelican4Ever_999999999`) con `scripts/measure_v05_residences.py` y `p4e_farm_populate` para 16, 32 y 64 residencias pobladas y hasta 16 clientes remotos simultáneos (`17` conectados); resultados y veredicto (`32` máximo operativo bajo `MemoryMax=4G`, `64` experimental al alcanzar `VmHWM = 4.937.216 kB` y `8.916 ms` de checkpoint) publicados en `docs/v0.5-residence-scaling-verification-2026-11-17.md` y `docs/adr/0010-scalable-residences-admission-queue.md`.
+  * **Resolución:** Medición ejecutada sobre la VM AWS de referencia (`i-053e53c1536f541fd`, `Pelican4Ever_999999999`) con `scripts/measure_v05_residences.py` y `p4e_farm_populate` para 16, 32 y 64 residencias pobladas y hasta 16 clientes remotos simultáneos (`17` conectados); resultados y veredicto (`32` máximo operativo bajo `MemoryMax=4G`, `64` experimental al alcanzar `VmHWM = 4.937.216 kB` y `8.916 ms` de checkpoint) publicados en `docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md` y `docs/adr/0010-scalable-residences-admission-queue.md`.
 
 - [x] **TASK-2410: Administración, i18n y documentación (`AdminApiModule.cs`, `StatusCommandModule.cs`, `i18n/*.json`, `docs/host-api.md`, `docs/despliegue/host-vps.md`)**
   * **Prioridad:** Media
@@ -2618,87 +2641,256 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Criterios de aceptación:**
     1. `dotnet test` en verde.
     2. Verificación en vivo documentada de cola, reserva de plaza, expulsión por inactividad, gates y residencias `17..64`.
-  * **Resolución:** Verificación completa en vivo (`4A.1..4A.7` y `4B` con 4/8/12/16 clientes remotos concurrentes sobre 64 residencias pobladas) documentada en `docs/v0.5-residence-scaling-verification-2026-11-17.md`; corregidos el tope de puertas de `FarmSlotModule.LoadDoors`, timeouts de `AdminApiModule`, filtrado de saludo en modo abierto/loopback (`FarmhandAuthLogic` / `ClientSecurityModule`), codificación y timeout de mensajes de cola y bombeo de `FarmhandMenu` sin foco (`Specialized.UnvalidatedUpdateTicked`); `manifest.json` en `0.5.0`, `architecture.md` actualizado y `dotnet test` (`1753/1753`) en verde.
+  * **Resolución:** Verificación completa en vivo (`4A.1..4A.7` y `4B` con 4/8/12/16 clientes remotos concurrentes sobre 64 residencias pobladas) documentada en `docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md`; corregidos el tope de puertas de `FarmSlotModule.LoadDoors`, timeouts de `AdminApiModule`, filtrado de saludo en modo abierto/loopback (`FarmhandAuthLogic` / `ClientSecurityModule`), codificación y timeout de mensajes de cola y bombeo de `FarmhandMenu` sin foco (`Specialized.UnvalidatedUpdateTicked`); `manifest.json` en `0.5.0`, `architecture.md` actualizado y `dotnet test` (`1753/1753`) en verde.
+
+---
+
+### Interoperabilidad con Corazón Pelican
+
+- [x] **CP-601: Respetar `modData["CorazonPelican.Control"]` en `WorldLifeModule` y `RealTimeClockModule`**
+  * **Prioridad:** Baja (P3)
+  * **Dependencias:** Ninguna (tarea espejo de `Corazón Pelican` · `CP-601`).
+  * **Descripción:**
+    - Añadir la clave de contrato `NpcShopkeeperLogic.CorazonPelicanControlKey = "CorazonPelican.Control"` en `Pelican4Ever.Core/World/NpcShopkeeperLogic.cs`.
+    - Evitar que el *micro-wandering* (`NpcShopkeeperLogic.CanMicroWander` / `WorldLifeModule.cs`), `WorldLifeModule.Prefix_CheckSchedule` y `RealTimeClockModule.CatchUpSchedule` muevan o corten la ruta externa (`!NPCSchedule`) de cualquier `NPC` reclamado por Corazón Pelican.
+    - Cubrir en `Pelican4Ever.Tests` que un `NPC` con `isExternallyControlled = true` no recibe destinos de *micro-wandering*.
+  * **Criterios de aceptación:**
+    1. Test `NpcShopkeeperLogicTests.CanMicroWander_BlocksExternallyControlledNpc_CorazonPelican` en verde (`"Forest"`, `"Town"`, `"Saloon"`, `"Club"`).
+    2. Contrato `modData["CorazonPelican.Control"]` documentado sin dependencias directas hacia Corazón Pelican.
+  * **Resolución:** Implementado en `cp-601-micro-wandering` (`fe76df7`, `4766210`) e integrado en `main` (`be875dc`) sin advertencias ni errores (`dotnet test` en verde).
+
+- [x] **TASK-2601 (`CP-604`): Hook previo a `SaveGame.Save()` en `CheckpointModule` y `DailyRolloverModule` (`PelicanApi`)**
+  * **Prioridad:** Alta (P1)
+  * **Dependencias:** `CP-601` (espejo de `Corazón Pelican` · `CP-604`).
+  * **Descripción:**
+    - Exponer en `PelicanApi` (`Pelican4Ever.SVRTMP`) un callback/evento síncrono invocado antes de `PersistenceModule.FlushToSaveData` + `SaveGame.Save()` en `CheckpointModule` (`374-377`) y `DailyRolloverModule` (`preCloseSave`/`postCloseSave`), donde SMAPI no dispara `GameLoop.Saving` (`gap G1`).
+    - Permitir que mods consumidores (como Corazón Pelican) vuelquen su `SaveData` sin acoplar Pelican 4Ever a ningún mod concreto.
+  * **Criterios de aceptación:**
+    1. Test en `Pelican4Ever.Tests` que verifica que el hook se invoca antes de guardar en checkpoint/rollover.
+  * **Resolución:** `PreSaveHookRegistry` en `Pelican4Ever.Core/Admin/PreSaveHookRegistry.cs`, invocado desde `PersistenceModule.FlushToSaveData` cuando `reason != "Saving"`, y expuesto vía `PelicanApi.RegisterPreSaveHook`/`UnregisterPreSaveHook`; cubierto por `PreSaveHookRegistryTests` (`1827/1827` superados).
+
+- [x] **TASK-2602 (`CP-605`): `HeadlessEventGuardModule` respeta diálogos y cartas activos de mods externos (`CorazonPelican.Prorroga.*`)**
+  * **Prioridad:** Alta (P1)
+  * **Dependencias:** `CP-601` (espejo de `Corazón Pelican` · `CP-605`).
+  * **Descripción:**
+    - Extender `HostEventGuardLogic.Decide` y `HeadlessEventGuardModule` para no avanzar ni cerrar automáticamente `DialogueBox` o `LetterViewerMenu` pertenecientes a un turno o carta de prórroga activa de Corazón Pelican (`CorazonPelican.Prorroga.*` / indicador de diálogo activo) en hosts con `AutoHostSaveName`.
+  * **Criterios de aceptación:**
+    1. Test en `HostEventGuardLogicTests` verificando que esos diálogos/cartas devuelven `HostEventGuardActionKind.None` mientras los eventos vanilla desatendidos siguen desbloqueándose.
+  * **Resolución:** `HostEventGuardLogic.IsExternalControlledMenu` y `IsExternalModDialogueOrLetter` en `Pelican4Ever.Core/Server/HostEventGuardLogic.cs` + `HeadlessEventGuardModule.cs` (`CorazonPelican.DialogoActivo`, `CorazonPelican.Control`, `CorazonPelican.Prorroga.`); cubierto por `HostEventGuardLogicTests.ExternalModDialogueAndProrrogaLetter_AreNeverDismissed_CP605` (`1828/1828` superados).
+
+- [x] **TASK-2603 (`CP-608`): Exponer `IsNightHold()` en `IPelicanApi` (`PelicanApi.cs`)**
+  * **Prioridad:** Media (P2)
+  * **Dependencias:** Ninguna (apoyo a `Corazón Pelican` · `CP-608`).
+  * **Descripción:**
+    - Añadir en `PelicanApi` (`Pelican4Ever.SVRTMP`) consultas de solo lectura `IsNightHold()` y estado de rollover en curso (`DailyRolloverModule.IsBusy`) para que mods consumidores adapten su reloj interno entre `01:50` y `06:00` reales sin leer configuración privada de Pelican.
+  * **Criterios de aceptación:**
+    1. `PelicanApi` expone `IsNightHold()` coherente con `RealTimeClockModule.IsNightHold` y compila sin advertencias.
+  * **Resolución:** Añadidos `IsNightHold()` y `IsRolloverBusy()` en `Pelican4Ever/PelicanApi.cs` (`0` advertencias, `1828/1828` superados).
+
+- [x] **TASK-2604 (`CP-610`): Visibilidad de NPCs omitidos por `CorazonPelican.Control` en `CatchUpVillagerSchedules` / `p4e_time`**
+  * **Prioridad:** Baja (P3)
+  * **Dependencias:** `CP-601` (espejo de `Corazón Pelican` · `CP-610`).
+  * **Descripción:**
+    - Cuando `RealTimeClockModule.CatchUpVillagerSchedules` (arranque desfasado o comando `p4e_time` / `time`) omita aldeanos con `CorazonPelican.Control`, informar explícitamente en el log cuántos y cuáles se omitieron por control externo (p. ej. `27 aldeanos recolocados, 1 omitido por control externo: Leah`).
+  * **Criterios de aceptación:**
+    1. El conteo y aviso quedan reflejados en `RealTimeClockModule` sin alterar la omisión protectora de `CP-601`.
+  * **Resolución:** `RealTimeClockModule.CatchUpVillagerSchedules` registra explícitamente los NPCs omitidos por `CorazonPelicanControlKey` (`0` advertencias, `1828/1828` superados).
+
+- [x] **TASK-2605 (`CP-611`): Advertencia off-role en `/time` / `p4e_time` y hook de reinicio técnico antes de `CatchUpVillagerSchedules`**
+  * **Prioridad:** Alta (P1)
+  * **Dependencias:** `TASK-2604` (espejo de `Corazón Pelican` · `CP-611`).
+  * **Descripción:**
+    - Tratar `/time` y `p4e_time` como acción técnica «off-role»: advertir antes de ejecutar (con confirmación explícita `confirmar`/`confirm` o repetición en 45 s) cuando el ajuste reinicia estado activo de NPCs externos o puede perder/mezclar progreso con jugadores conectados, y disparar `PelicanApi.RegisterTimeJumpHook` (`(horaAnterior, horaNueva)`) justo antes de `CatchUpVillagerSchedules` para que Corazón Pelican corte cualquier intención y libere el NPC antes de la recolocación canónica.
+  * **Criterios de aceptación:**
+    1. `TimeCommandConfirmationGate` bloquea la primera invocación sin confirmación emitiendo advertencia explícita de progreso/jugadores/NPCs externos y aprueba repetición en ventana de 45 s o sufijo `confirmar` (incluido catálogo remoto `p4e_time`).
+    2. `PelicanApi.RegisterTimeJumpHook` invoca a sus suscriptores en `ApplyCurrentClock()` antes de `CatchUpVillagerSchedules`.
+  * **Resolución:** `TimeJumpHookRegistry`, `TimeCommandParser.ParseWithConfirmation`, `TimeCommandConfirmationGate`, `RemoteCommandCatalog`, `PelicanApi.RegisterTimeJumpHook`, `RealTimeClockModule` + i18n (`default`/`es`/`zh-CN`); cubierto por `TimeCommandConfirmationTests` (`0` advertencias, `1840/1840` superados).
+
+---
+
+### Épica 27: Endurecimiento del Anfitrión Agente (`AgentHost` / `Putre Valley`)
+
+- [x] **TASK-2701: Política ante eventos y *cutscenes* vanilla bloqueantes durante `render_lease` activo del `AgentHost`**
+  * **Prioridad:** Alta (P1)
+  * **Dependencias:** `TASK-2602` (`HeadlessEventGuardModule`), `HeadlessRenderModule`, `CheckpointModule`.
+  * **Contexto (incidencia viva `2026-11-23 06:31 CET`):**
+    - Al salir Putre por primera vez a `Farm (64,15)` en día 15 de primavera con `render_lease` activo, el juego disparó una *cutscene* matinal vanilla (`Game1.CurrentEvent` / `DialogueBox`). Como `HeadlessEventGuardModule` omite auto-resolver eventos cuando `HeadlessRenderModule.Leases.HasActive(...)` es `true`, el evento bloqueó el agente y suprimió el checkpoint programado (`06:35 CET`: «hay un festival, un evento o un jugador en una ubicación temporal») hasta la expiración del lease (`06:51`).
+  * **Descripción:**
+    - Distinguir en `HeadlessEventGuardModule` entre menús/tiendas interactivas o diálogos protegidos de mods externos (`CorazonPelican.*`) y *cutscenes* vanilla no solicitadas que paralizan el avance del anfitrión durante un `render_lease` (permitiendo p. ej. resolución opt-in o avance tras inactividad corta y exponiendo en `GET /api/v1/host/health` o `/render` si hay evento activo bloqueante).
+    - Sincronizar la mejora con `PUTRE-502` en `../Putre/backlog.md`.
+  * **Criterios de aceptación:**
+    1. Una *cutscene* vanilla disparada al cambiar de mapa con `render_lease` activo no deja el bucle de eventos bloqueando checkpoints ni al `AgentHost`.
+    2. Cobertura en `Pelican4Ever.Tests` (`HostEventGuardLogicTests`) preservando la protección explícita de tienda, cofre y `CorazonPelican.Prorroga.*` (`TASK-2602`).
+  * **Resolución:** `HostEventGuardInput.AgentHostEnabled` y `RenderLeaseVanillaEventTimeoutTicks` en `HostEventGuardLogic.cs`, seguimiento de ticks bloqueados durante lease solo para eventos vanilla de `AgentHost` + snapshot thread-safe `GetBlockingStateSnapshot()` en `HeadlessEventGuardModule.cs`, exposición de `BlockingEventActive` / `ActiveMenuName` en `HostHealthDto` (`AdminApiModule.cs` `GET /api/v1/host/health`), y cobertura en `HostEventGuardLogicTests.AgentHostRenderLease_ResolvesVanillaCutscenesAfterTimeout_WhilePreservingMenusAndExternalDialogues_TASK2701` (`1848/1848` superados, `0` advertencias).
+
+---
+
+### Épica 28: Mapas TMX Paralelos para Retoque en Tiled ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md))
+
+> **Objetivo:** Disponer de una copia `.tmx` editable en Tiled de cada mapa que el mod genera o modifica en memoria (Granja Host, gates de `Town`, puentes y anexos), producida con el mismo código que usa el juego, para poder retocarlos artesanalmente sin perder paridad.
+
+- [x] **TASK-2801: Exportador `exporttmx` de mapas generados a TMX (`tools/MapRenderer`)**
+  * **Prioridad:** Media (P2)
+  * **Dependencias:** `TASK-1202` / `TASK-1203` (puentes y paso oeste), `TASK-902` (anexos), Épica 24 v0.5 (gates al este de `Town`).
+  * **Descripción:**
+    - Extraer de las lambdas de `FarmSlotModule.OnAssetRequested` la composición de `Maps/Pelican4Ever_HostFarm` y `Maps/Pelican4Ever_Bridge_N` a métodos estáticos públicos (`ComposeHostFarmMap`, `ComposeBridgeMap`) que reciban mapas fuente, puertas y `FarmSlotCount`, sin cambiar el comportamiento en juego.
+    - Añadir a `tools/MapRenderer` el subcomando `exporttmx` que carga los `.xnb` vanilla directamente con el `ContentManager` de MonoGame, invoca esos métodos (y `MapCloneHelper.CreateAnnexMap` / `CarveTownEastGates`), escribe cada mapa a TMX (`TMX-03`), extrae las hojas de tiles a PNG (`TMX-04`) y genera `maps/tmx/manifest.json` con los hashes (`TMX-06`).
+    - Validar cada TMX por ida y vuelta con `TMXTile` de SMAPI (`TMX-05`) y excluir del repositorio los PNG vanilla (`TMX-07`).
+  * **Criterios de aceptación:**
+    1. `dotnet run --project tools/MapRenderer -- exporttmx --out maps/tmx` genera `Pelican4Ever_HostFarm.tmx`, `Town_Pelican4Ever.tmx`, `Pelican4Ever_Bridge_1..15.tmx` y los 24 `Pelican4Ever_Annex_<Tipo>_<Lado>.tmx`, más sus tilesets PNG.
+    2. La validación de ida y vuelta no reporta ninguna diferencia en ningún mapa.
+    3. Los TMX se abren en Tiled con todos sus tilesets resueltos.
+    4. Re-exportar no sobrescribe un TMX retocado a mano salvo con `--force`.
+    5. `dotnet build` sin advertencias y `dotnet test` en verde (la refactorización de `FarmSlotModule` no altera el comportamiento).
+  * **Resolución:** `FarmSlotModule.{ComposeHostFarmMap,ComposeBridgeMap,FilterValidDoors}` extraídos sin cambio de comportamiento; `tools/MapRenderer/TmxExporter.cs` lee los `.xnb` con un `ContentManager` sin dispositivo gráfico (mapas con el lector xTile, texturas `Color` decodificadas a PNG), escribe con el escritor TMX de SMAPI (`TMXTile`, booleanos normalizados) y valida por ida y vuelta. Perfil `64`: 41 TMX (`HostFarm`, `Town`, `Bridge_1..15`, 24 anexos) + 9 tilesets, `0` fallos; 18 mapas con casillas estáticas que Tiled muestra animadas, registradas en `manifest.json` (limitación §5.1). Protección de retoques y determinismo comprobados (re-export idéntico byte a byte). Solución `0` advertencias, `1870/1870` tests. Pendiente: abrir los TMX en Tiled (no instalado en el equipo de desarrollo).
+
+- [ ] **TASK-2802: Reincorporar al juego los retoques hechos en Tiled**
+  * **Prioridad:** Baja (P3)
+  * **Dependencias:** `TASK-2801`.
+  * **Descripción:** Elegir entre carga directa del TMX retocado o parche diferencial sobre el mapa generado ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md) §6); si cambia la generación de mapas de [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md) / [ADR-0009](docs/adr/0009-annex-vanilla-composition.md), redactar un ADR `0014+`.
+
+---
+
+### Épica 29 (v0.5.10): Ajustes de Co-Residencia — Muebles, Mascotas y Propiedad Compartida ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md))
+
+> **Objetivo:** Cerrar los huecos detectados en la prueba con dos jugadores reales del 2026-12-04. El inquilinato funciona, pero el inquilino debe poder recolocar los muebles de la casa y las mascotas pasan a ser de la residencia. El resto de la matriz de [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) se verifica sin cambiar la regla: animales y edificios compartidos, progreso individual.
+
+- [ ] **TASK-2901: El inquilino recoloca muebles y objetos de la casa; el mod deja de deshacer colocaciones**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Hallazgo (auditoría 2026-12-04):** Vanilla no restringe los muebles por dueño (`Furniture.canBeRemoved`, `GameLocation.LowPriorityLeftClick`), y `VisitorPermissionLogic.CanEdit` ya trata al `TenantId` como residente. Sin embargo, `FarmSlotModule.CleanAndArrangeResidenceInterior` se ejecuta en cada `Warped` a `_Home` (también en clientes), en `OnButtonPressed` junto a la puerta y al hidratar la casa. Con `upgradeLevel <= 0`, `RepositionResidenceFurniture` devuelve a su sitio de fábrica todo mueble que `ResidenceInteriorLogic.IsMisplacedStarterFurniture` reconoce **por nombre** (`Table`, `Chair`, `TV`, `Bed`, `Plant`) en ciertas casillas o rotaciones.
+  * **Descripción:**
+    - Reproducir en vivo con propietario e inquilino: recoger, colocar, rotar y mover muebles (incluidas camas, alfombras y objetos de pared) en `_Home` sin mejorar y mejorada. Confirmar si el bloqueo del inquilino es la reordenación al entrar o algo más (por ejemplo, el `DoorAssignment` sincronizado en el cliente sin `TenantId`).
+    - Ejecutar la reordenación de muebles de inicio una sola vez por residencia, solo en el host, al crear o reparar el interior, con una marca en el `modData` de la casa ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) §3). Quitarla de `Warped` y de `OnButtonPressed`.
+    - Mantener `EnsureTenantBed` y `RefreshResidenceFurnitureDrawPositions`, que no mueven muebles ya colocados.
+    - Si la causa es la guarda (`VisitorGuardModule.IsRestricted` con `DoorAssignment` incompleto en el cliente), corregir la sincronización y cubrir el caso con pruebas.
+  * **Criterios de aceptación:**
+    1. El inquilino recoge, coloca, rota y mueve cualquier mueble u objeto de `_Home`, y el cambio persiste tras salir y volver a entrar, reconectar y pasar el rollover.
+    2. Lo mismo vale para el propietario: ningún mueble colocado por un residente vuelve solo a su sitio de fábrica.
+    3. Un visitante sin `VisitorsCanEdit` sigue sin poder recoger ni colocar muebles.
+    4. Prueba en `Pelican4Ever.Tests` que fije que la reordenación de inicio solo aplica a un interior sin marcar.
+  * **Implementado (2026-12-04, pendiente de prueba en vivo):** Confirmado que el cliente recibe el `DoorAssignment` completo con `TenantId` (`SyncDoorsPayload`), así que la guarda no era la causa. `CleanAndArrangeResidenceInterior` solo ordena en el host, con la casa sin mejorar y sin la marca `Pelican4Ever.StarterFurnitureArranged`. Después escribe la marca (`ResidenceInteriorLogic.ShouldArrangeStarterInterior`). `EnsureTenantBed` añade la cama una vez por inquilino (marca `Pelican4Ever.TenantBedFor`, `DecideTenantBed`), para no duplicarla si un residente la recoge para moverla. El inquilino despierta en la cama de adulto que no es la del propietario, esté donde esté. Si no hay ninguna, despierta en `(7, 8)`. Las casas ya existentes se ordenan una última vez al cargar con esta versión. Tests en `CoResidenceSharingTests`.
+
+- [ ] **TASK-2902: Mascotas de la residencia — el inquilino puede adoptar y ambos comparten las mascotas**
+  * **Prioridad:** Alta
+  * **Dependencias:** Ninguna.
+  * **Hallazgo (auditoría 2026-12-04):** `ClientPetAdoptionModule` resuelve el dueño de la granja solo con `DoorAssignment.OwnerId` / `AnnexAssignment.OwnerId` (`ResolveSlotOwnerId` y el cálculo previo a `CanTriggerAdoptionEvent`), y `PetAdoptionLogic.CanTriggerAdoptionEvent` exige `playerId == currentSlotOwnerId`. El inquilino nunca dispara la adopción, aunque `TASK-2307` lo daba por cerrado. `GetOwnLocations` también excluye los anexos del inquilino (`annex.OwnerId == me`).
+  * **Descripción:**
+    - Sustituir la comparación con `OwnerId` por `IsResident` (o por `GetFarmOwnerId` / `GetFarmTenantId` replicados) en la adopción y en la búsqueda de cuencos y ubicaciones propias.
+    - Vincular la mascota a la residencia (`FarmSlotId` y cuenco). `OwnerPlayerId` queda como registro de quién la adoptó.
+    - Al terminar el inquilinato (marcha o expulsión), la mascota se queda en la residencia. Con el traspaso de titularidad de `TASK-2308` no cambia de casa.
+  * **Criterios de aceptación:**
+    1. Si el inquilino construye un `PetBowl` (o lo construye el propietario y aún no hay mascota), la visita de Marnie le llega al inquilino y la adopción queda vinculada a la residencia.
+    2. Ambos residentes pueden acariciar, dar agua y renombrar mascotas, y verlas en su `AnimalPage`.
+    3. Expulsar o despedir al inquilino no se lleva ni duplica la mascota.
+    4. Pruebas en `Pelican4Ever.Tests` para `CanTriggerAdoptionEvent` con propietario, inquilino y visitante.
+  * **Implementado (2026-12-04, pendiente de prueba en vivo):** La adopción usa `PetAdoptionLogic.ResolveAdoptionSlotOwner`, que trata como dueño al propietario o al inquilino. En un anexo, resuelve la puerta de su residencia. `GetOwnLocations` incluye todos los anexos de la residencia. Además se corrige un fallo grave que encontró la auditoría: `RemoveForeignPetsFromOwnLocations` borraba en cada cliente toda mascota que no fuera la propia, y ese borrado se replica al host. El cliente del inquilino habría borrado la mascota del propietario y al revés. Ahora solo retira las mascotas cuya casa (`homeLocationName`) está fuera de la residencia (`IsForeignPetForResidence`). Por eso la mascota de un ex-inquilino se queda en la casa. **Limitación:** el registro de adopción sigue siendo uno por jugador. Un ex-inquilino conserva su registro `Adopted` y no puede adoptar otra mascota en su nueva casa hasta que se resuelva en una tarea aparte. Tests en `CoResidenceSharingTests`. **Compatibilidad:** un cliente 0.5.9 seguiría reordenando muebles y borrando la mascota del otro residente, así que la release que incluya esto debe subir `MinCompatibleClientVersion` a `0.5.10` ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md), Consecuencias).
+
+- [ ] **TASK-2903: Verificar animales de granja compartidos (comprar, vender, mudar)**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** `Postfix_AnimalPage_FindAnimals` usa `IsOwnedByPlayer`, que ya acepta `IsResident`. `AnimalQueryMenu` vanilla no restringe la venta por `ownerID`, y el dinero va a la cartera de quien vende (`Game1.player.Money`). La regla de [ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md) ya se cumple en código. Falta confirmarlo en vivo.
+  * **Descripción:** Comprobar en vivo con propietario e inquilino la compra en Marnie (presencial y por buzón) hacia establos de la parcela y de los anexos, la venta desde `AnimalQueryMenu` y la mudanza entre edificios. Comprobar también que dos pedidos simultáneos por buzón no superan la capacidad. Corregir lo que falle.
+  * **Criterios de aceptación:**
+    1. Ambos residentes ven todos los animales de la residencia y sus anexos en `AnimalPage`.
+    2. Cualquiera de los dos compra, vende y muda animales, y la venta abona el dinero a quien vende.
+
+- [ ] **TASK-2904: Verificar construcción compartida (construir, mejorar, mover, pintar y demoler)**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** `IsOwnedByPlayer`, `ConstructionLocationFilter` y los permisos de `TASK-2306` tratan al inquilino como titular. Las pruebas interactivas `TEST-2310` ([`test-users-tasks.md`](test-users-tasks.md)) y `LIVE-2310` ([`live-agent-tests-backlog.md`](live-agent-tests-backlog.md)) siguen abiertas.
+  * **Descripción:** Ejecutar `TEST-2310` con dos jugadores: el inquilino construye, mejora, mueve, pinta y demuele en la parcela y en sus anexos, en Robin y en el Mago (presencial y por buzón). Corregir lo que falle y cerrar `TEST-2310`.
+  * **Criterios de aceptación:**
+    1. El inquilino hace todo lo que hace el propietario en Robin y el Mago sobre la residencia compartida.
+    2. Un pedido de obra de un residente aparece en los pedidos en curso del otro y bloquea el solapamiento.
+
+- [ ] **TASK-2905: Verificar el progreso individual entre co-residentes**
+  * **Prioridad:** Media
+  * **Dependencias:** Ninguna.
+  * **Estado de partida (auditoría 2026-12-04):** Relaciones, habilidades, recetas, cartera y correo son por jugador en vanilla o por diseño del mod (`TASK-2308`). El ascensor es personal ([ADR-0008](docs/adr/0008-skill-economy-rebalance.md)). Desde 0.5.9, la ficha del jugador muestra su propio piso de mina y sus propias ganancias (`EconomyModule`).
+  * **Descripción:** Con propietario e inquilino, comprobar en vivo que relaciones con NPC, habilidades y XP, recetas, cartera, `Shipping Bin`, correo, paquetes, piso de mina, ascensor y colección del Insectario son independientes. Registrar como tarea nueva cualquier fuga.
+  * **Criterios de aceptación:**
+    1. Ninguno de esos valores cambia en un residente por lo que haga el otro.
+    2. La ficha del jugador (`SkillsPage`, `InventoryPage`) muestra a cada uno sus propios valores.
 
 ---
 
 <a id="concurrencia-v06"></a>
+### Épica 30 (v0.6): Concurrencia Ampliada, Aforo por Mapa y Replicación Residencial por Receptor ([ADR-0011](docs/adr/0011-extended-concurrency-interest-management.md))
 
-### Épica 26 (v0.6): Concurrencia ampliada y aforo por mapa (rama `feat/v0.6-extended-concurrency`)
+> **Objetivo:** Soportar **24, 32, 48 y 64 clientes remotos** de forma incremental separando límite global del servidor y aforo por mapa previo al fundido, reduciendo el tráfico residencial mediante replicación por receptor/raíz y verificando cada escalón con telemetría en vivo.
+>
+> **Equivalencia histórica y base integrada:** El borrador inicial sobre `0.5.1` nombraba estas tareas como `TASK-2601..2612`. Como `main` ya asignó Épica 26–29 (`0.5.8`–`0.5.10`), la serie queda consolidada como **Épica 30 (`TASK-3001..3013`)** sobre `main` (`0.5.9`/`0.5.10`, `b63edbe`). Informe base anterior: [`docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md`](docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md).
 
-**Objetivo.** Validar primero 24 clientes remotos, con capacidad de reunión medida en el pueblo, la plaza y los puentes. Los escalones posteriores son 32, 48 y 64. La admisión al servidor, el aforo voluntario por mapa y el número de residencias se publican por separado. [ADR-0011](docs/adr/0011-extended-concurrency-interest-management.md)
+- [ ] **TASK-3001 · Instrumentación y línea base (antes `TASK-2601`)**
+  * **Prioridad:** Alta. **Dependencia:** base de residencias y admisión de `main`.
+  * Reutilizar las métricas de guardado de `LoadMetricsTracker`. En ventanas de 10 s recoger mensajes y bytes por tipo y receptor, de dónde proceden (host o reenvío), subida efectiva del transporte, tamaño y antigüedad del pendiente más viejo por conexión. Medir el trabajo del tick (mediana, p95 y máximo), el recorrido y serialización de raíces, ocupación por mapa, CPU, memoria y tiempo de entrada hasta poder jugar. Exponer resultados en consola y `AdminApi`, y medir el coste de la propia captura.
+  * **Aceptación:** tabla con 2, 8 y 16 clientes, condiciones del ensayo y capturas comparables con y sin instrumentación (sobrecoste ≤ 1 % en tick bajo igual carga).
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* `ConcurrencyInstrumentationLogic`, `ConcurrencyMetricsTracker` (ventanas de 10 s, parches condicionales, `BandwidthLogger` + colas Lidgren y corrección `long` en `overheadStart`), `GET /api/v1/host/concurrency` (solo lectura + `?history=N`), `POST /api/v1/host/concurrency` (`action: on|off|reset`), comando `p4e_concurrency` y `ConcurrencyInstrumentationTests`.
 
-**Base.** Integrar el trabajo sobre la 0.5.1 verificada de `dev` (`d06b01f`). Su Épica 25 corresponde a resiliencia operativa. Esta propuesta ocupa `TASK-2601` a `TASK-2612`. El ensayo anterior alcanzó 16 clientes remotos en un mundo con 64 residencias pobladas. A 24 aún faltan medidas de red, experiencia de juego y restauración. [Informe de la 0.5.0](https://github.com/juanlumediterrani/Pelican4Ever/blob/d06b01f85e08667675ae524ae9194af5da583def/docs/v0.5-residence-scaling-verification-2026-11-17.md)
+- [ ] **TASK-3002 · Banco reproducible con clientes reales (antes `TASK-2602`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3001`.
+  * Lanzador reproducible con identidades de laboratorio, modo headless exclusivo de cliente de laboratorio sin afectar al render del host, y al menos un observador visible.
+  * **Aceptación:** mantener 16+ clientes SMAPI activos durante 30 min registrando cadencia de bots, límite por máquina y observador visible.
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* `HostRenderPolicy.DecideClientLab`, `ClientLabRenderModule` (`ModuleSide.Client`, `ClientUiSafeFiles`), `scripts/run_v06_concurrency_lab.py` actualizado a `POST /api/v1/host/concurrency` (verificado `--dry-run`) y `HeadlessRenderTests`.
 
-**Secuencia del ensayo.** Medir a 24 con la replicación de la 0.5.1 y la capacidad ampliada solo para laboratorio. Repetir en iguales condiciones con el filtro residencial. Si se alcanza el objetivo, se puede publicar ese escalón con el protocolo de personajes original tras verificar aforos, transiciones y compatibilidad. Investigar los deltas remotos cuando el desglose de costes lo justifique.
+- [ ] **TASK-3003 · Activación y capacidad efectiva de admisión (antes `TASK-2603`)**
+  * **Prioridad:** Alta. **Dependencia:** base `AdmissionLogic` / `IdleKickLogic` / `ServerConfig`.
+  * Incorporar `ExtendedConcurrency=false`, `DefaultLocationCapacity=16`, `LocationCapacityOverrides={}`, validación `1..16` / `1..64` de `MaxConcurrentPlayers`, `EnableConcurrencyInstrumentation`, `FarmerDeltaBroadcastPeriod` y `ClientLabHeadlessRendering` propagados a configuración, transporte Lidgren, cola de admisión e inactividad (`IdleKick`).
+  * **Aceptación:** cliente 17 entra con capacidad 24 y el 25 pasa a cola; regla `> capacidad/2` arranca en 13; rasgo apagado rechaza >16 y mantiene intactas las pruebas base.
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* `ServerConfig`, `AdmissionLogic`, `IdleKickLogic`, `ClientSecurityModule`, `IdleKickModule`, `AdminApiModule`, `StatusCommandModule`, `config.example.json`, `ExtendedConcurrencyAdmissionTests` y `ServerConfigTests`.
 
-- [ ] **TASK-2601 · Instrumentación y línea base de la 0.5.1**
-  * **Prioridad:** Alta. **Dependencia:** base de residencias y admisión de la 0.5.1.
-  * Reutilizar las métricas de guardado de `LoadMetricsTracker`. En ventanas de 10 s recoger mensajes y bytes por tipo y receptor, de dónde proceden (host o reenvío), subida efectiva del transporte, tamaño y antigüedad del pendiente más viejo por conexión. Medir el trabajo del tick (mediana, p95 y máximo), el recorrido y serialización de raíces, ocupación por mapa, CPU, memoria y tiempo de entrada hasta poder jugar.
-  * Exponer resultados en consola y `AdminApi`. Instrumentar la referencia expresamente en el laboratorio y documentar cómo se mide el coste de la propia captura.
-  * **Aceptación:** tabla con 2, 8 y 16 clientes, condiciones del ensayo y capturas comparables con y sin instrumentación. Sobrecoste ≤ 1 % en el trabajo del tick bajo la misma carga. Separar carga útil, tráfico en el transporte y pausas de guardado.
-  * **Progreso (código y tests):** implementados `ConcurrencyInstrumentationLogic`, `ConcurrencyMetricsTracker` (ventanas de 10 s, parches condicionales, `BandwidthLogger` + colas fiables de Lidgren), `GET /api/v1/host/concurrency` (`HostApiContract` + `AdminApiModule` + `docs/host-api*.md`), comando `p4e_concurrency` y `ConcurrencyInstrumentationTests`. Pendiente: tabla comparativa en laboratorio vivo (2/8/16 clientes).
+- [ ] **TASK-3004 · Control a 24 con el protocolo base (antes `TASK-2604`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3001`, `TASK-3002`, `TASK-3003`.
+  * Ejecutar los tres guiones (vecinos repartidos en residencias, reunión en movimiento en `Town`/`Farm`, y transiciones con festival, viajes, reconexión, checkpoint y cambio de día) a 24 clientes sin filtrado residencial para fijar referencia.
+  * **Progreso:** *Pendiente de ejecución en banco multi-cliente real.*
 
-- [ ] **TASK-2602 · Banco reproducible con clientes reales**
-  * **Prioridad:** Alta. **Dependencia:** TASK-2601.
-  * Partir del ensayo de 16 clientes SMAPI y recuperar o reproducir su arnés. Cada cliente tendrá identidad de laboratorio y un guion determinista para moverse, usar herramientas, acceder a residencias y cruzar puentes. Desactivar el dibujado únicamente en el modo de prueba del cliente cuando se necesite. El `HeadlessRendering` actual se interrumpe para el cliente en partida.
-  * **Aceptación:** un comando mantiene a 16 clientes activos durante 30 min, incluso en segundo plano. Al menos un cliente visible reproduce las acciones. Registrar cadencia de los bots, límite por máquina y reparto entre máquinas para distinguir saturación del generador y del host.
-  * **Progreso (código y tests):** implementados `HostRenderPolicy.DecideClientLab`, supresión de dibujado para clientes de laboratorio en `HeadlessRenderModule` (`ClientLabHeadlessRendering` y `P4E_CLIENT_LAB_HEADLESS`), tests en `HeadlessRenderTests` y el lanzador `scripts/run_v06_concurrency_lab.py` (verificado `--dry-run`). Pendiente: ejecución en vivo de 30 min con 16+ clientes SMAPI.
+- [ ] **TASK-3005 · Reserva de entrada al mapa antes del fundido (antes `TASK-2605`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3003`.
+  * Resolver en `LocationCapacityLogic` destino efectivo, reescrituras vanilla, aislamiento de festivales, categorías de minas/Volcán/Caverna Calavera, compatibilidad con `DoorSlotOverrides`, reserva atómica previa al fundido (TTL 15 s) conservando `LocationRequest` y offsets originales, exenciones forzadas (`Passout`, `DayRolloverWake`, `ResidenceEviction`, `EventOrFestivalEnd`, `AdminTeleport`, `warpingForForcedRemoteEvent`, `killScreen`, `newDay`) y ocupación replicada (`/aforo`, badges).
+  * **Aceptación:** solo 1 plaza concedida en empate a 15/16, denegación limpia conservando control y cobertura real de exenciones y puentes llenos en sesión multi-cliente.
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* `LocationCapacityLogic`, `DoorModels`, `FarmSlotModule.Concurrency.cs`, `FestivalAccessModule`, `HostEventRelayModule`, `FarmTestCommandsModule`, `AdminApiModule` y `LocationCapacityLogicTests`.
 
-- [ ] **TASK-2603 · Activación y capacidad efectiva de admisión**
-  * **Prioridad:** Alta. **Dependencia:** 0.5.1 con admisión, cola, reserva de reconexión y expulsión por inactividad.
-  * Introducir `ExtendedConcurrency=false`, `DefaultLocationCapacity=16` y `LocationCapacityOverrides={}`. Validar `MaxConcurrentPlayers` en `1..16` o `1..64` según el rasgo. Aplicar el mismo límite efectivo en `ServerConfig`, transporte, `AdmissionLogic`, `IdleKickLogic` y estado de administración. Los dos últimos módulos de dominio limitan hoy el valor a 16.
-  * **Aceptación:** con capacidad 24, el cliente 17 llega al juego y el 25 entra en cola si hay plaza de espera. La regla de inactividad por encima de la mitad comienza con 13 clientes. El host queda fuera del contador. Con el rasgo apagado, configurar 32 devuelve error, pasan las pruebas de admisión de la 0.5.1 y el registro de parches concuerda con esa base.
-  * **Progreso (código y tests):** implementados `ExtendedConcurrency`, `DefaultLocationCapacity`, `LocationCapacityOverrides`, `EnableConcurrencyInstrumentation`, `FarmerDeltaBroadcastPeriod`, `ClientLabHeadlessRendering` y `EffectiveMaxConcurrentPlayers` en `ServerConfig`, `AdmissionLogic`, `IdleKickLogic`, `ClientSecurityModule`, `IdleKickModule`, `AdminApiModule`, `StatusCommandModule` y `config.example.json`, validados en `ExtendedConcurrencyAdmissionTests` y `ServerConfigTests`. Pendiente: verificación en sesión viva con >16 clientes (`TASK-2604`).
+- [ ] **TASK-3006 · Replicación residencial por raíz y por receptor (antes `TASK-2606`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3004`.
+  * En `LocationCullingLogic`, `ResidenceRootSyncTracker` y `FarmSlotModule.Concurrency`, enviar y mantener interés por raíz de red, evitar autoinvalidación del emisor (`RecordClientDeltaRebroadcast`), omitir tipo 6 redundante tras tipo 3 (`ShouldSkipRedundantDeltaAfterFullSync`), reenlazar interiores huérfanos en `Postfix_Multiplayer_ReadActiveLocation`, instanciar marcadores de anexos para visitantes y contar granjeros en el árbol de edificios.
+  * **Aceptación:** tercero fuera no recibe tráfico residencial ajeno; visitante en edificio conserva sincronía con host tras ausencia y reingreso; comparativa medida frente a `TASK-3004` bajo SMAPI 4.5.2.
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* `LocationCullingLogic`, `ResidenceRootSyncTracker`, `FarmSlotModule.Concurrency.cs` y `ResidenceInterestReplicationTests`.
 
-- [ ] **TASK-2604 · Control a 24 con el protocolo de la 0.5.1**
-  * **Prioridad:** Alta. **Dependencias:** TASK-2601, TASK-2602 y TASK-2603.
-  * Elevar únicamente los límites de admisión necesarios en el perfil de laboratorio. Tomar una copia inicial de la partida y ejecutar tres guiones: vecinos repartidos entre residencias pobladas, reunión en movimiento en `Town` y `Farm`, y transiciones con festival, viajes y reconexión. Incorporar checkpoint, cambio de día y recarga. Conservar hardware, cuota de memoria, mods, semilla o copia de partida y secuencia de acciones para repetir cada variante.
-  * **Aceptación:** informe con clientes realmente activos, tiempo de ejecución, bytes de los tipos 0 y 6, subida total, colas por receptor, pausas y observaciones desde el cliente visible. Si el host o los generadores se saturan, registrar dónde y a qué carga. Este ensayo proporciona la referencia para TASK-2606.
+- [ ] **TASK-3007 · Decisión sobre los deltas de personajes remotos (antes `TASK-2607`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3006`.
+  * Comparar control y filtro residencial para decidir si el tipo 0 requiere candidatos A, B o C o se conserva el protocolo base por escalón.
+  * **Progreso:** *Pendiente de ejecución en banco multi-cliente real.*
 
-- [ ] **TASK-2605 · Reserva de entrada al mapa antes del fundido**
-  * **Prioridad:** Alta. **Dependencia:** TASK-2603.
-  * Resolver en `LocationCapacityLogic` el destino efectivo, su aforo y sus exenciones. Aplicar la autorización del host antes de iniciar cualquier viaje voluntario limitado, tanto con copia activa en el cliente como cuando se necesita pedirla. La ocupación replicada informa al jugador. El host cuenta de forma atómica ocupantes y concesiones en curso por instancia.
-  * Asociar la reserva a jugador, destino e intento. Confirmar una sola llegada y liberar por cancelación, caducidad o desconexión. Mantener separada la reserva global de reconexión. Denegar con mapa y ocupación, conservando control, posición y pantalla en el origen.
-  * **Aceptación:** con 15 de 16 plazas ocupadas y dos solicitudes simultáneas, conceder una sola, incluida la variante en la que un solicitante tiene el destino cargado. Cubrir respuesta tardía, intento duplicado, abandono y reutilización de la plaza. Probar propietario e inquilino de regreso por un puente lleno, desmayo, expulsión residencial, fin de evento, cambio de día y teletransporte administrativo. Un destino temporalmente por encima del umbral sigue operativo y admite nuevas visitas cuando vuelve a haber hueco.
-  * **Progreso (código y tests):** implementados `LocationCapacityLogic`, mensajes y payloads `LocationEntryRequest`/`Response`/`Cancel`/`LocationOccupancySync` en `DoorModels`, puerta previa al fundido y reintento/redirección de puentes en `FarmSlotModule`, orígenes forzados en `FarmTestCommandsModule` y `Farmer.performPassoutWarp`, exposición en `AdminApiModule` y cobertura en `LocationCapacityLogicTests`. Pendiente: ensayo en vivo multi-cliente bajo SMAPI.
+- [ ] **TASK-3008 · Implementación del candidato de personajes, si procede (antes `TASK-2608`)**
+  * **Prioridad:** Condicionada a `TASK-3007`. **Dependencia:** selección documentada de A, B o C.
+  * Implementar exclusivamente la variante elegida si `TASK-3007` la justifica; en caso contrario queda diferida.
+  * **Progreso:** *Pendiente (condicionada a resultados de `TASK-3007`).*
 
-- [ ] **TASK-2606 · Replicación residencial por raíz y por receptor**
-  * **Prioridad:** Alta. **Dependencia:** TASK-2604.
-  * En `LocationCullingLogic` y `FarmSlotModule`, resolver receptores según la raíz, propietario e inquilino conectados, visitantes e interiores dependientes. Aplicar al envío inicial y al tipo 6 generado por el host o reenviado desde un cliente. Verificar en vivo los puntos Harmony con SMAPI 4.5.2 y el conjunto de mods de referencia.
-  * Asegurar una copia completa vigente al adquirir interés y antes de aplicar deltas. Conservar la instancia residencial de Robin y Marnie para residentes fuera del mapa. Cubrir la activación de una residencia con clientes que ya estaban conectados.
-  * **Aceptación:** un tercero en la playa queda fuera de los envíos residenciales ajenos. Un visitante dentro de un edificio conserva la raíz necesaria mientras el residente modifica el exterior. Tras salir y volver, inventario, construcción y animales concuerdan con el host. Verificar pedidos por buzón para propietario e inquilino. Repetir TASK-2604 desde la misma copia, manteniendo el tipo 0 original, y publicar ahorro de red, CPU y tiempo de conexión por separado.
-  * **Progreso (código y tests):** implementados `ResidenceRootSyncTracker` y filtrado por receptor en `LocationCullingLogic`, ganchos condicionales Harmony (`GameServer.sendLocation`, `Multiplayer.broadcastLocationMessage`, `GameServer.rebroadcastClientMessage`, `Multiplayer.readActiveLocation`) y sincronización bajo demanda en `FarmSlotModule`, más `ResidenceInterestReplicationTests`. Pendiente: verificación en vivo bajo SMAPI 4.5.2 y comparativa frente a `TASK-2604`.
+- [ ] **TASK-3009 · Capacidad de reunión y medidas por mapa (antes `TASK-2609`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3005`, `TASK-3006` (y `TASK-3008` si aplica).
+  * Ensayar por separado `Town`, `Farm`, puentes, festivales, interiores y minas por encima de 16 clientes (`FarmerDeltaBroadcastPeriod=6` si aplica) y publicar tabla de aforos por mapa.
+  * **Progreso:** *Pendiente de ejecución en banco multi-cliente real.*
 
-- [ ] **TASK-2607 · Decisión sobre los deltas de personajes remotos**
-  * **Prioridad:** Alta. **Dependencia:** TASK-2606.
-  * Comparar control y filtro residencial. Anotar en ADR-0011 qué limita el escalón y qué proporción corresponde al tipo 0. Si se cumple el objetivo con el protocolo actual, registrar esa elección. Si el tipo 0 limita la capacidad, comparar las alternativas justificadas por las medidas.
-  * A agrupa los deltas en orden y conserva su carga útil. B requiere una referencia propia por receptor porque `NetRoot.Write` llama a `MarkClean()`. C conserva presencia compacta y requiere auditar la presentación del jugador y los eventos que clonan al `Farmer` remoto.
-  * **Aceptación:** decisión por escalón con bytes de transporte, coste del host y del cliente, memoria, edad del estado y respuesta al encontrarse. Para cada candidato ensayado, comprobar convergencia con dos receptores a ritmos distintos y registrar su ventaja o causa de descarte. Si no hay un candidato satisfactorio, se conserva el protocolo y solo se publica la capacidad ya verificada.
+- [ ] **TASK-3010 · Festivales, transiciones y persistencia (antes `TASK-2610`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3005`, `TASK-3006`.
+  * Ensayar tandas, minijuegos, comprobaciones de «todos listos», fin de evento con destinos saturados, checkpoint frente a `CheckpointMaxDurationMs`, rollover frente al presupuesto de 120 s de ADR-0010 y recarga verificada.
+  * **Progreso:** *Pendiente de ejecución en banco multi-cliente real.*
 
-- [ ] **TASK-2608 · Implementación del candidato de personajes, si procede**
-  * **Prioridad:** Condicionada a TASK-2607. **Dependencia:** selección documentada de A, B o C.
-  * Implementar exclusivamente la variante elegida. Proteger el paso de lejano a cercano y la desconexión o reconexión con actualizaciones pendientes. Para entrega diferida, contrastar la espera programada máxima de 30 ticks con el retraso efectivo observado. Mantener las rutas de mundo, equipo y chat.
-  * **Aceptación si se activa:** 30 min con entradas y salidas de mapa, sin divergencias. Objeto en mano, apariencia y animación correctos al encontrarse. Ningún delta anterior al cambio de base sobrescribe el estado completo. Reproducir, frente a TASK-2606, el beneficio que motivó la decisión. Si TASK-2607 conserva el protocolo, esta tarea queda diferida y el escalón sigue su verificación.
+- [ ] **TASK-3011 · Veredicto por escalón y guía del host (antes `TASK-2611`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3007`, `TASK-3009`, `TASK-3010` (más `TASK-3008` si procede).
+  * Ejecutar incrementalmente 24, 32, 48 y 64 clientes (`tick p95 <= 16 ms` durante 30 min sin crecimiento sostenido de cola) y publicar guía operativa.
+  * **Progreso:** *Pendiente de ejecución en banco multi-cliente real.*
 
-- [ ] **TASK-2609 · Capacidad de reunión y medidas por mapa**
-  * **Prioridad:** Alta. **Dependencias:** TASK-2605 y TASK-2606. Repetir con TASK-2608 si el perfil usa ese candidato.
-  * Empezar por 16 entradas voluntarias en cada mapa. Probar por separado `Town`, `Farm`, los puentes y los mapas temporales de festival. Revisar interiores con tienda, minas y Caverna Calavera. Elevar explícitamente el aforo de laboratorio para cada prueba e identificar la instancia o el mapa medido.
-  * En mapas saturados, ensayar primero cambios de jugador cada 6 ticks, después restricciones avisadas sobre acciones permitidas que generen carga y finalmente el aforo por configuración. Medir cada intervención con clientes en movimiento y un observador visible.
-  * **Aceptación:** tabla por mapa con ocupantes probados, perfil y aforo recomendado. Un perfil de 64 clientes globales solo podrá recomendar 64 reunidos en un mapa si también se ensayó esa reunión. Verificar tránsito y acceso residencial con los aforos publicados.
+- [ ] **TASK-3012 · Internacionalización, verificación en vivo y versión 0.6.0 (antes `TASK-2612`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3011`.
+  * Completar mensajes en ES/EN/ZH, compatibilidad `ADR-0012`, documentación viva y verificación en vivo con jugadores reales para pasar de `0.6.0-dev` a `0.6.0`.
+  * **Progreso:** *Implementado (2026-12-06, código y tests en verde; pendiente de ensayo vivo en laboratorio):* 8 claves `concurrency.*` en `default.json`, `es.json`, `zh-CN.json` y `FallbackTranslationProvider`, `manifest.json` en `0.6.0-dev`, `MinCompatibleClientVersion = 0.6.0` (`ProtocolRevision = "2"`), `LocalizationTests` y `ClientVersionPolicyTests`.
 
-- [ ] **TASK-2610 · Festivales, transiciones y persistencia**
-  * **Prioridad:** Alta. **Dependencias:** TASK-2605 y TASK-2606.
-  * Ensayar tandas, minijuegos, comprobaciones de «todos listos», fin de evento con destinos concurridos, listas de jugadores en chat y administración, checkpoint y cierre ordenado del día. Hacer coincidir viajes y reconexiones con las transiciones.
-  * **Aceptación:** por escalón, registrar tiempo de clonación, serialización, checkpoint completo, pausa máxima, rollover y tiempo de vaciado de colas. Comparar checkpoint con `CheckpointMaxDurationMs` y rollover con el presupuesto de 120 s de ADR-0010. Documentar ajustes y pausas visibles. Recargar la copia y contrastar personajes, inventarios y estado residencial frente a lo observado antes de guardar. Corregir o documentar con su límite cada subsistema afectado.
-
-- [ ] **TASK-2611 · Veredicto por escalón y guía del host**
-  * **Prioridad:** Alta. **Dependencias:** TASK-2607, TASK-2609 y TASK-2610, más TASK-2608 para perfiles que utilicen su protocolo.
-  * Ejecutar incrementalmente a 24, 32, 48 y 64 clientes. En cada escalón contrastar los tres escenarios de ADR-0011 y repetir las pruebas pertinentes sobre el perfil final. Exponer las métricas en la guía de despliegue, el contrato de `AdminApi` y el comando de consola.
-  * **Aceptación:** escalón soportado con tick p95 ≤ 16 ms de trabajo ordinario y sin crecimiento sostenido de la cola hacia ningún cliente en 30 min, estado convergente, transiciones jugables y restauración correcta. Publicar además antigüedad máxima de pendientes, pausa máxima, experiencia visible, CPU, cuota y pico de memoria, subida, política de guardado y aforos ensayados. Clasificar las cargas degradadas o incompletas como experimentales y las que el banco no alcanzó como tales. Se puede cerrar un escalón mientras continúan los experimentos de los siguientes.
-
-- [ ] **TASK-2612 · Internacionalización, verificación en vivo y versión 0.6.0**
-  * **Prioridad:** Alta. **Dependencia:** TASK-2611 con al menos un escalón soportado por encima de 16.
-  * Completar los mensajes de aforo, espera, denegación y restricciones en ES/EN/ZH. Actualizar `manifest.json` y la arquitectura al publicar.
-  * **Aceptación:** `dotnet test` en verde, suite de la 0.5.1 superada con el rasgo apagado y sesión en vivo documentada con jugadores reales en el mayor escalón declarado soportado. Registrar el perfil de configuración y la capacidad de reunión que se verificó.
-  * **Progreso (código y tests):** añadidas las 4 claves `concurrency.*` en `Pelican4Ever/i18n/default.json`, `es.json`, `zh-CN.json` y `FallbackTranslationProvider.cs`, y superada la suite `dotnet test` completa junto con `LocalizationTests`. Pendiente: sesión en vivo tras completar `TASK-2611` y subida de versión en `manifest.json`.
+- [x] **TASK-3013 · Rebase sobre `main` (`0.5.9`/`0.5.10`), cierre de los 14 huecos de arquitectura/protocolo y paridad ADR-0012/ADR-0014**
+  * **Prioridad:** Alta. **Dependencias:** `main` (`b63edbe`), rama `feat/v0.6-extended-concurrency` (`d2e0733`).
+  * **Criterios de aceptación:**
+    1. Merge limpio de `main` preservando `OfflineStaminaRegenLogic`, co-residencia ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md)), exportador TMX y compatibilidad sin retrocesos.
+    2. Cierre completo de los 14 huecos en Core, Mod, API REST, i18n, Tests y Brain (`ADR-0011` + `host-api.md` + `AGENTS.md` + `verify_brain.py`).
+    3. `dotnet build` (`0` advertencias), `dotnet test`, `verify_brain.py` y `calc_min_client_version.py` en verde.
+  * **Resolución:** Integrado en worktree limpio manteniendo intacto el WIP local de `main`; implementados parciales de `FarmSlotModule.Concurrency.cs` y `ClientLabRenderModule.cs`, resueltos los 14 huecos y actualizados tests y Brain manteniendo `ADR-0011` en `Propuesto` hasta ejecutar el banco en vivo.

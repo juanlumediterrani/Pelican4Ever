@@ -41,9 +41,6 @@ namespace Pelican4Ever.Models
         public const string DemolishBuildingRequest = "DemolishBuildingRequest";
         public const string DemolishBuildingResult = "DemolishBuildingResult";
         public const string RequestDoorsSync = "RequestDoorsSync";
-        public const string PairingChallenge = "PairingChallenge";
-        public const string PairingSubmit = "PairingSubmit";
-        public const string PairingResult = "PairingResult";
         public const string RequestTenancyRequest = "RequestTenancyRequest";
         public const string ManageTenantRequest = "ManageTenantRequest";
         public const string FamilyEventAction = "FamilyEventAction";
@@ -51,13 +48,6 @@ namespace Pelican4Ever.Models
         public const string LocationEntryResponse = "LocationEntryResponse";
         public const string LocationEntryCancel = "LocationEntryCancel";
         public const string LocationOccupancySync = "LocationOccupancySync";
-    }
-
-    public class PairingChallengePayload
-    {
-        public string Alias { get; set; } = string.Empty;
-        public int RemainingAttempts { get; set; } = 3;
-        public string PromptMessage { get; set; } = "Introduce tu código de pairing:";
     }
 
     /// <summary>
@@ -78,19 +68,6 @@ namespace Pelican4Ever.Models
         public int TileX { get; set; }
         public int TileY { get; set; }
         public bool Success { get; set; }
-    }
-
-    public class PairingSubmitPayload
-    {
-        public string Code { get; set; } = string.Empty;
-        public string ClientToken { get; set; } = string.Empty;
-    }
-
-    public class PairingResultPayload
-    {
-        public bool Ok { get; set; }
-        public int RemainingAttempts { get; set; }
-        public string Message { get; set; } = string.Empty;
     }
 
     public class UnlockGreenhousePayload
@@ -175,6 +152,9 @@ namespace Pelican4Ever.Models
         /// <summary>Si las vagonetas omiten el requisito de la Sala de Calderas en el servidor.</summary>
         public bool BypassMinecartUnlockRequirement { get; set; }
 
+        /// <summary>Reasignación de portales del host (v0.5.8), para que el cliente use el mismo catálogo efectivo.</summary>
+        public Dictionary<string, string> DoorSlotOverrides { get; set; } = new();
+
         /// <summary>Si la concurrencia ampliada y el aforo por mapa están activos en el servidor (ADR-0011).</summary>
         public bool ExtendedConcurrency { get; set; }
 
@@ -183,6 +163,9 @@ namespace Pelican4Ever.Models
 
         /// <summary>Aforos específicos por mapa configurados en el host.</summary>
         public Dictionary<string, int> LocationCapacityOverrides { get; set; } = new();
+
+        /// <summary>Cadencia en ticks de difusión de deltas de jugador (<c>farmerDeltaBroadcastPeriod</c>: 3 o 6) en el host.</summary>
+        public int FarmerDeltaBroadcastPeriod { get; set; } = 3;
     }
 
     public class LocationEntryRequestPayload

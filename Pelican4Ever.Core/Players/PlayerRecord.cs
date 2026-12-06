@@ -58,6 +58,12 @@ namespace Pelican4Ever.Core.Players
         /// <summary>Token único del equipo/cliente propietario para evitar usurpación de partida (Opción A).</summary>
         public string? OwnerToken { get; set; }
 
+        /// <summary>ID numérico de Discord asociado al jugador tras su admisión en #pelican-gate.</summary>
+        public string? DiscordUserId { get; set; }
+
+        /// <summary>Alias de Discord (@usuario) vinculado a la identidad del jugador.</summary>
+        public string? DiscordAlias { get; set; }
+
         /// <summary>Último día de juego en el que el jugador estuvo conectado.</summary>
         public int LastActiveGameDay { get; set; } = -1;
 

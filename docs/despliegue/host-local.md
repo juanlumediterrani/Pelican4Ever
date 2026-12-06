@@ -138,38 +138,31 @@ Solo una instancia puede alojar por máquina.
 
 ## 7. Dar de alta a los vecinos
 
-El servidor está protegido por lista blanca de dispositivos (`RequirePairingWhitelist`). El flujo
-completo, paso a paso, está en [cliente.md](cliente.md). Resumen desde el anfitrión:
+El servidor está protegido por lista blanca de dispositivos ECDSA (`RequirePairingWhitelist`), sin depender de la IP ni requerir invitaciones previas. El flujo para el cliente está en [cliente.md](cliente.md). Resumen desde el anfitrión:
 
-1. **Crea una invitación** ligada a la IP del vecino. Sale un código de 6 caracteres, de un solo
-   uso, válido `PairingInviteTtlHours` (72 h por defecto):
-   ```
-   p4e_pair_allow <nombre> <IP_DEL_VECINO>
-   ```
-2. El vecino intenta conectar: el servidor registra su dispositivo y lo desconecta mostrando su
-   **huella corta** (12 hexadecimales, p. ej. `a1b2c3d4e5f6`).
-3. **Aprueba la huella**:
-   ```
-   p4e_pair_approve a1b2c3d4e5f6
-   ```
-   (o `p4e_pair_approve <huella> <id_de_peón>` para aprobar y además vincular el personaje).
-4. El vecino vuelve a conectar y entra al selector de peones. Los peones de otros jugadores salen
-   atenuados con `[De otro jugador]` y no se pueden seleccionar.
+1. El vecino intenta conectar una vez por *Conexión Directa*: el servidor valida criptográficamente su clave pública en el saludo (`P4E\x02`), guarda la observación en memoria (15 min) y lo desconecta mostrando su **huella corta** (12 hexadecimales, p. ej. `a1b2c3d4e5f6`).
+2. **Aprobación en Discord o por consola**:
+   - En el servidor gestionado con Yuki (`#pelican-gate`), el vecino pega su huella de 12 caracteres y Yuki lo admite autónomamente si la aprobación automática está activada (asociando su `@usuario` de Discord como alias y abriendo observación `15m → 2h vigilancia → 24h`), o alerta al propietario si está desactivada.
+   - A mano en la consola de SMAPI (alta directa de confianza):
+     ```
+     p4e_pair_approve a1b2c3d4e5f6 [alias_discord_o_id_de_peón]
+     ```
+3. El vecino vuelve a conectar y entra al selector de peones. Los peones de otros jugadores salen atenuados con `[De otro jugador]` y no se pueden seleccionar.
 
 Comandos de apoyo:
 
 | Comando | Qué hace |
 | --- | --- |
-| `p4e_pair_list` | Dispositivos autorizados, invitaciones vivas, solicitudes pendientes, intentos bloqueados |
-| `p4e_pair_reject <huella>` | Rechaza una solicitud pendiente |
-| `p4e_pair_revoke <usuario\|huella\|id>` | Revoca el acceso de un dispositivo y expulsa a sus jugadores |
-| `p4e_claim_list` | Lista peones y quién es su dueño |
+| `p4e_pair_list` | Dispositivos ECDSA autorizados, observaciones recientes (15 min) e intentos bloqueados |
+| `p4e_pair_revoke <huella\|alias\|discord\|id>` | Revoca el acceso de un dispositivo (nunca por IP) y expulsa a sus jugadores |
+| `p4e_claim_list` | Lista peones, dueño actual y usuario de Discord vinculado |
 | `p4e_claim_reset <nombre_o_id>` | Libera la posesión de un personaje para que su dueño lo reclame |
+| `p4e_probation_status` | Cupos de admisión (`Observing` 15m / `Watching` 2h) y lista negra |
 
-> La lista de comandos remotos por API es **más corta** que la consola: `p4e_pair_reject` y
-> `p4e_claim_list` solo están en consola (la API sí expone `p4e_claim_list`, `p4e_pair_list`,
-> `p4e_pair_allow`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_claim_reset`,
-> `p4e_pair_revoke`). Catálogo exacto en [../host-api.md](../host-api.md).
+> Todos estos comandos (`p4e_claim_list`, `p4e_pair_list`, `p4e_probation_status`,
+> `p4e_probation_admit`, `p4e_probation_watch`, `p4e_probation_graduate`,
+> `p4e_probation_blacklist`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_claim_reset`,
+> `p4e_pair_revoke`, `p4e_blacklist_remove`) están también expuestos en la API remota. Catálogo exacto en [../host-api.md](../host-api.md).
 
 ---
 
@@ -210,8 +203,7 @@ Unidades systemd ya disponibles para un host local desatendido:
 | --- | --- | --- |
 | El juego arranca pero el mod no aparece | `config.json` inválido | El log de SMAPI lista todos los errores de configuración |
 | El vecino es expulsado al entrar | Versión del mod o del modpack distinta | El log del servidor dice el motivo exacto; el `player.rejected` del API lo recoge |
-| «Servidor protegido por lista blanca…» | El dispositivo no está autorizado | Crea una invitación con `p4e_pair_allow` y aprueba la huella |
-| «Todas las invitaciones para tu IP están reservadas…» | Hay invitaciones de otra huella para esa IP (NAT) | Crea otra invitación para ese alias o aprueba la pendiente |
+| «Pairing required. Your fingerprint is: …» | El dispositivo aún no está autorizado | El vecino debe pegar su huella en `#pelican-gate` o el dueño aprobarla con `p4e_pair_approve <huella> [alias]` |
 | La partida no carga al reabrir el juego | `AutoHostSaveName` no coincide | Revisa el log (`SaveMissing`) y el nombre exacto de la carpeta en `Saves/` |
 | `Address already in use` | Otra instancia de Stardew o el puerto 24642 ocupado | `ss -lunp \| grep 24642` y `pgrep -af Stardew` |
 | El vecino ve la partida pero no los animales de NITV | Falta `Pelican4Ever.NITVCompat` en su cliente | Versión exacta del modpack en el cliente, obligatorio |

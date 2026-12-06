@@ -43,7 +43,9 @@ namespace Pelican4Ever.Core.World
         long AttemptId,
         DateTimeOffset ReservedAtUtc,
         DateTimeOffset ExpiresAtUtc,
-        LocationEntryExemption Exemption);
+        LocationEntryExemption Exemption,
+        string? TargetRootLocationName = null,
+        string? ResidenceSlotId = null);
 
     public sealed record LocationOccupancyInfo(
         string LocationName,
@@ -52,11 +54,11 @@ namespace Pelican4Ever.Core.World
         int Capacity);
 
     /// <summary>
-    /// Lógica pura y atómica de aforo por mapa y reservas previas al fundido (ADR-0011, TASK-2605).
+    /// Lógica pura y atómica de aforo por mapa y reservas previas al fundido (ADR-0011, TASK-3005).
     /// </summary>
     public sealed class LocationCapacityLogic
     {
-        public static readonly TimeSpan DefaultReservationTtl = TimeSpan.FromSeconds(8);
+        public static readonly TimeSpan DefaultReservationTtl = TimeSpan.FromSeconds(15);
 
         private readonly Dictionary<long, LocationReservationEntry> _activeReservationsByPlayer = new();
         private readonly Dictionary<string, int> _overrides = new(StringComparer.OrdinalIgnoreCase);
@@ -94,15 +96,46 @@ namespace Pelican4Ever.Core.World
 
         public int GetCapacityForLocation(string? locationName)
         {
+            return GetCapacityForLocation(locationName, activeFestivalId: null);
+        }
+
+        public int GetCapacityForLocation(string? locationName, string? activeFestivalId)
+        {
             lock (_sync)
             {
-                if (!string.IsNullOrWhiteSpace(locationName) &&
-                    _overrides.TryGetValue(locationName.Trim(), out int specific))
-                {
-                    return specific;
-                }
-                return DefaultLocationCapacity;
+                return GetCapacityForLocationLocked(locationName, activeFestivalId);
             }
+        }
+
+        /// <summary>
+        /// Resuelve las reescrituras internas que <c>Game1.warpFarmer</c> aplica tras los prefijos Harmony
+        /// (festivales pasivos, <c>Trailer</c> → <c>Trailer_Big</c>, <c>Club</c> → <c>SandyHouse</c>) para que
+        /// la puerta de aforo evalúe el mapa real de destino.
+        /// </summary>
+        public static string ResolveVanillaWarpTarget(
+            string? targetLocationName,
+            bool hasPamHouseUpgrade,
+            bool hasClubCard,
+            IReadOnlyDictionary<string, string>? passiveFestivalMapReplacements = null)
+        {
+            if (string.IsNullOrWhiteSpace(targetLocationName))
+                return string.Empty;
+
+            string target = targetLocationName.Trim();
+            if (passiveFestivalMapReplacements != null &&
+                passiveFestivalMapReplacements.TryGetValue(target, out string? replacement) &&
+                !string.IsNullOrWhiteSpace(replacement))
+            {
+                target = replacement.Trim();
+            }
+
+            if (string.Equals(target, "Trailer", StringComparison.OrdinalIgnoreCase) && hasPamHouseUpgrade)
+                return "Trailer_Big";
+
+            if (string.Equals(target, "Club", StringComparison.OrdinalIgnoreCase) && !hasClubCard)
+                return "SandyHouse";
+
+            return target;
         }
 
         public static bool IsOwnResidenceOrDependency(
@@ -143,13 +176,14 @@ namespace Pelican4Ever.Core.World
 
         /// <summary>
         /// Determina si un puente saturado pertenece al trayecto de regreso hacia la residencia del jugador,
-        /// garantizándole un retorno directo efectivo a casa (ADR-0011, TASK-2605).
+        /// garantizándole un retorno directo efectivo a casa (ADR-0011, TASK-3005) y respetando <c>DoorSlotOverrides</c>.
         /// </summary>
         public static bool IsBridgeOnPathToOwnResidence(
             string? targetBridgeLocation,
             string? playerResidenceSlotId,
             int farmSlotCount = HostPlazaLayout.BaseFarmSlotCount,
-            string? currentLocationName = null)
+            string? currentLocationName = null,
+            string? homePortalLocationName = null)
         {
             if (string.IsNullOrWhiteSpace(targetBridgeLocation) || string.IsNullOrWhiteSpace(playerResidenceSlotId))
                 return false;
@@ -169,12 +203,36 @@ namespace Pelican4Ever.Core.World
                 return false;
             }
 
-            int homeSlot = ParseSlotNumber(playerResidenceSlotId);
-            if (homeSlot <= 0)
-                return false;
+            int homeBridge;
+            if (!string.IsNullOrWhiteSpace(homePortalLocationName))
+            {
+                string cleanPortalLoc = homePortalLocationName.Trim();
+                if (string.Equals(cleanPortalLoc, HostPlazaLayout.HostFarm, StringComparison.OrdinalIgnoreCase))
+                {
+                    homeBridge = 0;
+                }
+                else if (HostPlazaLayout.TryParseBridgeNumber(cleanPortalLoc, out int portalBridge))
+                {
+                    homeBridge = portalBridge;
+                }
+                else
+                {
+                    int fallbackSlot = ParseSlotNumber(playerResidenceSlotId);
+                    if (fallbackSlot <= 0)
+                        return false;
+                    homeBridge = fallbackSlot <= 4 ? 0 : (fallbackSlot - 1) / 4;
+                }
+            }
+            else
+            {
+                int homeSlot = ParseSlotNumber(playerResidenceSlotId);
+                if (homeSlot <= 0)
+                    return false;
+                homeBridge = homeSlot <= 4 ? 0 : (homeSlot - 1) / 4;
+            }
 
-            // Residencias 1..4 viven en Farm (sin puente): si están en la cadena oeste regresando a Farm por un puente lleno, deben volver a casa.
-            if (homeSlot <= 4)
+            // Residencias situadas en Farm (sin puente): si están en la cadena oeste regresando a Farm por un puente lleno, vuelven a casa.
+            if (homeBridge == 0)
             {
                 if (targetBridge <= HostPlazaLayout.MaxWestBridges &&
                     HostPlazaLayout.TryParseBridgeNumber(currentLocationName, out int curBridge) &&
@@ -186,7 +244,6 @@ namespace Pelican4Ever.Core.World
                 return false;
             }
 
-            int homeBridge = (homeSlot - 1) / 4;
             if (homeBridge <= HostPlazaLayout.MaxWestBridges)
             {
                 return targetBridge <= homeBridge;
@@ -217,7 +274,9 @@ namespace Pelican4Ever.Core.World
             string? playerResidenceSlotId = null,
             IReadOnlyCollection<string>? playerAnnexIds = null,
             string? targetRootLocationName = null,
-            int farmSlotCount = HostPlazaLayout.BaseFarmSlotCount)
+            int farmSlotCount = HostPlazaLayout.BaseFarmSlotCount,
+            string? homePortalLocationName = null,
+            string? activeFestivalId = null)
         {
             string target = string.IsNullOrWhiteSpace(targetLocationName) ? string.Empty : targetLocationName.Trim();
             int liveOccupants = Math.Max(0, currentLiveOccupantsInTarget);
@@ -226,7 +285,7 @@ namespace Pelican4Ever.Core.World
             {
                 PruneExpiredLocked(nowUtc);
 
-                int capacity = GetCapacityForLocationLocked(target);
+                int capacity = GetCapacityForLocationLocked(target, activeFestivalId);
                 if (string.IsNullOrEmpty(target) || !ExtendedConcurrency)
                 {
                     int resCount = CountReservationsForLocationLocked(target);
@@ -320,13 +379,19 @@ namespace Pelican4Ever.Core.World
                 int totalBeforeGrant = liveOccupants + activeReservations;
                 if (totalBeforeGrant < capacity)
                 {
+                    string resolvedRoot = !string.IsNullOrWhiteSpace(targetRootLocationName)
+                        ? targetRootLocationName.Trim()
+                        : target;
+                    string? resolvedSlot = LocationCullingLogic.TryResolveResidenceSlotId(target, targetRootLocationName);
                     var entry = new LocationReservationEntry(
                         playerId,
                         target,
                         attemptId,
                         nowUtc,
                         nowUtc.Add(ReservationTtl),
-                        LocationEntryExemption.None);
+                        LocationEntryExemption.None,
+                        resolvedRoot,
+                        resolvedSlot);
                     _activeReservationsByPlayer[playerId] = entry;
 
                     return new LocationEntryDecision(
@@ -342,7 +407,7 @@ namespace Pelican4Ever.Core.World
                         ReservedSlot: true);
                 }
 
-                if (IsBridgeOnPathToOwnResidence(target, playerResidenceSlotId, farmSlotCount, currentLocationName) &&
+                if (IsBridgeOnPathToOwnResidence(target, playerResidenceSlotId, farmSlotCount, currentLocationName, homePortalLocationName) &&
                     !string.IsNullOrWhiteSpace(playerResidenceSlotId))
                 {
                     return new LocationEntryDecision(
@@ -440,7 +505,7 @@ namespace Pelican4Ever.Core.World
         }
 
         /// <summary>
-        /// Devuelve los IDs de jugadores con reserva vigente cuyo destino pertenezca a la residencia indicada.
+        /// Devuelve los IDs de jugadores con reserva vigente cuyo destino o raíz pertenezca a la residencia indicada.
         /// </summary>
         public HashSet<long> GetPeersWithReservationForResidence(string residenceSlotId, DateTimeOffset nowUtc)
         {
@@ -448,14 +513,43 @@ namespace Pelican4Ever.Core.World
             if (string.IsNullOrWhiteSpace(residenceSlotId))
                 return result;
 
+            string cleanSlot = residenceSlotId.Trim();
             lock (_sync)
             {
                 PruneExpiredLocked(nowUtc);
                 foreach (var res in _activeReservationsByPlayer.Values)
                 {
-                    string? resSlot = VisitorPermissionLogic.ResidenceSlotOf(res.TargetLocationName);
+                    string? resSlot = res.ResidenceSlotId
+                                   ?? LocationCullingLogic.TryResolveResidenceSlotId(res.TargetLocationName, res.TargetRootLocationName);
                     if (!string.IsNullOrWhiteSpace(resSlot) &&
-                        string.Equals(resSlot, residenceSlotId, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(resSlot, cleanSlot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.Add(res.PlayerId);
+                    }
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Devuelve los IDs de jugadores con reserva vigente cuya raíz de red coincida con <paramref name="rootLocationName"/>.
+        /// </summary>
+        public HashSet<long> GetPeersWithReservationForRoot(string rootLocationName, DateTimeOffset nowUtc)
+        {
+            var result = new HashSet<long>();
+            if (string.IsNullOrWhiteSpace(rootLocationName))
+                return result;
+
+            string cleanRoot = rootLocationName.Trim();
+            lock (_sync)
+            {
+                PruneExpiredLocked(nowUtc);
+                foreach (var res in _activeReservationsByPlayer.Values)
+                {
+                    string effectiveRoot = !string.IsNullOrWhiteSpace(res.TargetRootLocationName)
+                        ? res.TargetRootLocationName
+                        : res.TargetLocationName;
+                    if (string.Equals(effectiveRoot, cleanRoot, StringComparison.OrdinalIgnoreCase))
                     {
                         result.Add(res.PlayerId);
                     }
@@ -466,7 +560,9 @@ namespace Pelican4Ever.Core.World
 
         public IReadOnlyList<LocationOccupancyInfo> GetOccupancySnapshot(
             IReadOnlyDictionary<string, int>? liveOccupantsByLocation,
-            DateTimeOffset nowUtc)
+            DateTimeOffset nowUtc,
+            string? activeFestivalLocationName = null,
+            string? activeFestivalId = null)
         {
             lock (_sync)
             {
@@ -500,7 +596,12 @@ namespace Pelican4Ever.Core.World
                     if (liveOccupantsByLocation != null)
                         liveOccupantsByLocation.TryGetValue(loc, out occ);
                     resCounts.TryGetValue(loc, out int reserved);
-                    int cap = GetCapacityForLocationLocked(loc);
+                    string? festId = !string.IsNullOrWhiteSpace(activeFestivalId) &&
+                                     !string.IsNullOrWhiteSpace(activeFestivalLocationName) &&
+                                     string.Equals(loc, activeFestivalLocationName.Trim(), StringComparison.OrdinalIgnoreCase)
+                        ? activeFestivalId
+                        : null;
+                    int cap = GetCapacityForLocationLocked(loc, festId);
                     result.Add(new LocationOccupancyInfo(loc, Math.Max(0, occ), reserved, cap));
                 }
 
@@ -513,14 +614,77 @@ namespace Pelican4Ever.Core.World
             }
         }
 
-        private int GetCapacityForLocationLocked(string? locationName)
+        private int GetCapacityForLocationLocked(string? locationName, string? activeFestivalId = null)
         {
-            if (!string.IsNullOrWhiteSpace(locationName) &&
-                _overrides.TryGetValue(locationName.Trim(), out int specific))
+            if (!string.IsNullOrWhiteSpace(activeFestivalId))
             {
-                return specific;
+                string cleanFest = activeFestivalId.Trim();
+                if (_overrides.TryGetValue(cleanFest, out int festCap))
+                    return festCap;
+                if (_overrides.TryGetValue("Festival", out int genericFestCap))
+                    return genericFestCap;
+                return DefaultLocationCapacity;
             }
+
+            if (!string.IsNullOrWhiteSpace(locationName))
+            {
+                string clean = locationName.Trim();
+                if (_overrides.TryGetValue(clean, out int specific))
+                    return specific;
+
+                if (TryGetGeneratedDungeonCategory(clean, out string primaryCategory, out string? fallbackCategory))
+                {
+                    if (_overrides.TryGetValue(primaryCategory, out int catCap))
+                        return catCap;
+                    if (!string.IsNullOrEmpty(fallbackCategory) && _overrides.TryGetValue(fallbackCategory, out int fbCap))
+                        return fbCap;
+                }
+            }
+
             return DefaultLocationCapacity;
+        }
+
+        private static bool TryGetGeneratedDungeonCategory(string locationName, out string primaryCategory, out string? fallbackCategory)
+        {
+            const string minePrefix = "UndergroundMine";
+            const string volcanoPrefix = "VolcanoDungeon";
+
+            if (locationName.StartsWith(minePrefix, StringComparison.OrdinalIgnoreCase) &&
+                locationName.Length > minePrefix.Length)
+            {
+                ReadOnlySpan<char> rest = locationName.AsSpan(minePrefix.Length);
+                int colon = rest.IndexOf(':');
+                if (colon >= 0)
+                    rest = rest.Slice(0, colon);
+
+                if (int.TryParse(rest, out int level) && level > 0)
+                {
+                    if (level >= 121)
+                    {
+                        primaryCategory = "SkullCavern";
+                        fallbackCategory = "UndergroundMine";
+                    }
+                    else
+                    {
+                        primaryCategory = "UndergroundMine";
+                        fallbackCategory = null;
+                    }
+                    return true;
+                }
+            }
+
+            if (locationName.StartsWith(volcanoPrefix, StringComparison.OrdinalIgnoreCase) &&
+                locationName.Length > volcanoPrefix.Length &&
+                char.IsDigit(locationName[volcanoPrefix.Length]))
+            {
+                primaryCategory = "VolcanoDungeon";
+                fallbackCategory = null;
+                return true;
+            }
+
+            primaryCategory = string.Empty;
+            fallbackCategory = null;
+            return false;
         }
 
         private int CountReservationsForLocationLocked(string locationName)

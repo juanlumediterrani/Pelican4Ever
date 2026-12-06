@@ -45,6 +45,26 @@ public class HeadlessRenderTests
         Assert.True(HostRenderPolicy.ShouldDraw(Decide(saveMenu: true)));
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void RequiresDrawForMenu_CoversSaveGameMenuAndShippingMenu(bool saveGameMenu, bool shippingMenu, bool expected)
+    {
+        Assert.Equal(expected, HostRenderPolicy.RequiresDrawForMenu(saveGameMenu, shippingMenu));
+    }
+
+    [Fact]
+    public void ShippingMenu_ForcesDrawing_EvenWithoutLease()
+    {
+        // ShippingMenu aloja un SaveGameMenu privado en su outro que solo se dibuja desde ShippingMenu.draw().
+        bool drawRequired = HostRenderPolicy.RequiresDrawForMenu(isSaveGameMenu: false, isShippingMenu: true);
+        HostRenderReason reason = Decide(saveMenu: drawRequired);
+        Assert.Equal(HostRenderReason.DrawRequiredMenu, reason);
+        Assert.True(HostRenderPolicy.ShouldDraw(reason));
+    }
+
     [Fact]
     public void ActiveLease_Draws()
     {
@@ -126,5 +146,8 @@ public class HeadlessRenderTests
         Assert.Equal(HostRenderReason.Lease, HostRenderPolicy.DecideClientLab(true, true, false, true));
         Assert.Equal(HostRenderReason.Suppressed, HostRenderPolicy.DecideClientLab(true, true, false, false));
         Assert.False(HostRenderPolicy.ShouldDraw(HostRenderPolicy.DecideClientLab(true, true, false, false)));
+
+        bool shippingRequiresDraw = HostRenderPolicy.RequiresDrawForMenu(isSaveGameMenu: false, isShippingMenu: true);
+        Assert.Equal(HostRenderReason.DrawRequiredMenu, HostRenderPolicy.DecideClientLab(true, true, shippingRequiresDraw, false));
     }
 }

@@ -3,6 +3,7 @@
 ## 1. Tech Stack and Topology
 
 * **Target platform:** Stardew Valley **1.6.15** (64-bit) on Linux (`x86_64`), run with **SMAPI 4.1+** (tested on SMAPI 4.5.2) and **Harmony 2.x** (`Lib.Harmony`).
+* **Android clients (client mode only):** Stardew Valley **1.6.15.3** (`arm64-v8a`) tested on NRTnarathip's fork (**SMAPI v4.3.2.1** with **SMAPI Launcher v1.1.7**), since `Pelican 4Ever 0.5.4+`, using `AndroidMenuCompat` (reflective access to `CarpenterMenu` and `PurchaseAnimalsMenu` to avoid broken IL references) and multiplayer unlock / title splash skip in `ModEntry` (see [Android guide](docs/despliegue/cliente-android.en.md)).
 * **Dedicated Server (Native 1.6 + Container):**
   * Stardew Valley 1.6.15 includes native automated host support (`Game1.HasDedicatedHost`, `Game1.IsDedicatedHost`, `Farmer.IsDedicatedPlayer` and the `StardewValley.Network.Dedicated.DedicatedServer` class enabled through `player.team.hasDedicatedHost.Value = true`).
   * The deployment relies on **JunimoServer** (or a Linux Docker container with `xvfb` + `noVNC`), combining the native `DedicatedServer` bot with the continuous-clock rules of `Pelican 4Ever` (preventing `DedicatedServer.Tick()` from pausing the world when `onlineIds.Count == 0`).
@@ -180,9 +181,9 @@ Only the locations (controlled by the Host) expose metadata in `location.modData
 3. **24/7 Mailbox Shop Orders and Co-Residency (`MailOrderModule`, Epics 22 and 23):**
    * **Deferred mailbox orders (`MailOrderLogic`, `MailOrderRobinService`, `MailOrderMarnieService`, `MailOrderClintService`, `MailOrderPackageDelivery`):** 24/7 catalog orders from portal/residence mailboxes with immediate payment and delivery at real `12:00` on the target day (blocked during `NightHold`), spawning owner-locked delivery crates (`OwnerId`).
    * **Owner + Tenant co-residency (`ServerWorldState` v8, `ModDataKeys.TenantId`, `TownMailboxModule`, `LocationCullingLogic`):** An owner (`OwnerId`) can admit up to 1 tenant (`TenantId`) via the exterior mailbox; authentication cabins are decoupled from the shared interior (`Pelican4Ever_Farm_XX_Home`), buildings and animals are shared (`AnimalPage`, `PendingBuildingOrder`, `PendingAnimalOrder`), while individual progression remains isolated (wallets, `Shipping Bin`, mail, packages, XP, mines) with safe eviction and automatic ownership transfer.
-4. **Device Identity, Putre Probation, and Operational Resilience (Epic 18 and Epic 25 / ADR-0010):**
+4. **Device Identity, Putre Probation, and Operational Resilience (Epic 18 and Epic 25 / ADR-0013):**
    * **`ClientSecurityModule` and `ProbationTelemetryModule` (`ProbationAndBlacklistLogic`):** Asymmetric ECDSA P-256 device authentication (`P4E\x02` in Lidgren), pairing whitelist, and Putre's 2-slot probation & blacklist protocol.
-   * **Proposed resilience architecture (ADR-0010 / Epic 25, in progress):** Centralized Harmony patch criticality registry (`PatchRegistry` + `PatchHealthPolicy`: `Security` and `Integrity` fail closed into `Lockdown`, `Experience` boots `Degraded`), `VerifiedGameVersions` whitelist, `GET /api/v1/host/health` served from an atomic snapshot outside `MainThreadActionQueue`, systemd `WATCHDOG=1` sender thread, and verifiable `p4e-backup.json` manifest with default local retention (`BackupRetentionDays = 14`, `CheckpointRetention = 12`) coordinated with `Putre`.
+   * **Proposed resilience architecture (ADR-0013 / Epic 25, in progress):** Centralized Harmony patch criticality registry (`PatchRegistry` + `PatchHealthPolicy`: `Security` and `Integrity` fail closed into `Lockdown`, `Experience` boots `Degraded`), `VerifiedGameVersions` whitelist, `GET /api/v1/host/health` served from an atomic snapshot outside `MainThreadActionQueue`, systemd `WATCHDOG=1` sender thread, and verifiable `p4e-backup.json` manifest with default local retention (`BackupRetentionDays = 14`, `CheckpointRetention = 12`) coordinated with `Putre`.
 
 ---
 
@@ -199,4 +200,4 @@ The key architectural decisions and their discarded alternatives are documented 
 * **ADR-0007:** Asymmetric identity per device (ECDSA P-256) and the `P4E\x02` challenge in the Lidgren handshake.
 * **ADR-0008 (proposed):** Rebalance for 1:1: daily experience curve, slower fishing, fewer mine ladders and an energy cost per floor in the Skull Cavern.
 * **ADR-0009:** Annex generation using the "Bridge Maps" flow (`MapStudio`, canonical crop, and verified classifiers).
-* **ADR-0010 (proposed):** Fail-closed startup, off-game-thread host health (`/api/v1/host/health` + systemd watchdog), and backup contract (`p4e-backup.json`, retention, and `saves.restore`) with Putre.
+* **ADR-0013 (proposed, formerly ADR-0010):** Fail-closed startup, off-game-thread host health (`/api/v1/host/health` + systemd watchdog), and backup contract (`p4e-backup.json`, retention, and `saves.restore`) with Putre.

@@ -139,23 +139,48 @@ public class RemoteCommandsTests
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_doors"));
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_claim_list"));
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_pair_list"));
+        Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_probation_status"));
         Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_checkpoint_now"));
-        Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_pair_allow"));
+        Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_admit"));
+        Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_watch"));
+        Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_graduate"));
+        Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_blacklist"));
+        Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_pair_approve"));
+        Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_migrate_player"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_claim_reset"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_pair_revoke"));
+        Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_blacklist_remove"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_forage_wave"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_festival_move"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_time"));
     }
 
     [Theory]
-    [InlineData("Dextrure", "83.44.12.34", true)]
-    [InlineData("Dextrure", "2001:db8::1", true)]
-    [InlineData("Dextrure", "0.0.0.0", false)]
-    [InlineData("Dextrure", "no-es-ip", false)]
-    public void PairAllow_ValidatesIpAddress(string user, string ip, bool valid)
+    [InlineData("p4e_pair_allow", new[] { "Dextrure", "83.44.12.34" })]
+    [InlineData("p4e_probation_ticket", new[] { "123456789012345678", "alice" })]
+    [InlineData("p4e_probation_approve", new[] { "123456789012345678", "abcdef012345" })]
+    [InlineData("p4e_probation_cancel", new[] { "alice" })]
+    public void RemovedLegacyPairingCommands_AreRejected(string command, string[] args)
     {
-        Assert.Equal(valid, Validate("p4e_pair_allow", user, ip) == null);
+        Assert.Null(RemoteCommandCatalog.Find(command));
+        Assert.NotNull(RemoteCommandCatalog.Validate(command, args, out _));
+    }
+
+    [Fact]
+    public void ConsolidatedProbationAndPairingCommands_ValidateArguments()
+    {
+        Assert.Null(Validate("p4e_probation_admit", "123456789012345678", "alice_dc", "abcdef012345"));
+        Assert.NotNull(Validate("p4e_probation_admit", "123456789012345678", "alice_dc"));
+
+        Assert.Null(Validate("p4e_probation_watch", "abcdef012345"));
+        Assert.NotNull(Validate("p4e_probation_watch"));
+
+        Assert.Null(Validate("p4e_pair_approve", "abcdef012345"));
+        Assert.Null(Validate("p4e_pair_approve", "abcdef012345", "alice_dc"));
+        Assert.NotNull(Validate("p4e_pair_approve"));
+
+        Assert.Null(Validate("p4e_pair_revoke", "alice_dc"));
+        Assert.NotNull(Validate("p4e_pair_revoke"));
     }
 
     [Fact]

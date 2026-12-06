@@ -12,7 +12,7 @@ Tareas de verificación y calibración que requieren partidas reales con **vario
 
 - [ ] **TASK-2107: Calibración en partida y aceptación de ADR-0008**
   * **Prioridad:** Media
-  * **Dependencias:** `TASK-2102..TASK-2106` (verificación técnica en servidor/laboratorio cerrada; ver [adr-0008-live-verification-2026-11-14.md](docs/adr-0008-live-verification-2026-11-14.md)).
+  * **Dependencias:** `TASK-2102..TASK-2106` (verificación técnica en servidor/laboratorio cerrada; ver [adr-0008-live-verification-2026-11-14.md](docs/verifications/adr-0008-live-verification-2026-11-14.md)).
   * **Descripción:** Jugar al menos una semana real con el grupo con los valores iniciales y revisar la telemetría diaria (`data/economy-telemetry/<saveId>/*.json` y eventos `DailyEconomy`) generada por `TASK-2106`. Ajustar los valores, anotar en [ADR-0008](docs/adr/0008-skill-economy-rebalance.md) las cifras finales y pasarlo a *Aceptado* en los tres idiomas (`es`, `en`, `zh-CN`). Actualizar `design.md` (§4), `architecture.md`, `config.example.json` y los índices de ADR en los tres idiomas.
   * **Criterios de aceptación:**
     1. Queda escrito cuántos días tarda un jugador de una sesión diaria en llegar a nivel 5 y a nivel 10 de Pesca, Minería y Combate.
@@ -63,4 +63,5 @@ Tareas de verificación y calibración que requieren partidas reales con **vario
 - [ ] **TEST-2404: Captura cooperativa de fauna NITV, viaje al Insectario y donaciones en sesión multijugador** *(movida desde `TASK-2404` en [backlog.md](backlog.md); ver prueba automatizada en [`LIVE-2404`](live-agent-tests-backlog.md))*
   * **Alcance:**
     1. Jugar una sesión con varios clientes usando las redes de *Nature In The Valley* en Plaza Central (`Farm`), puentes (`Pelican4Ever_Bridge_1..3`), residencias (`Foraging`, `Beach`, `Standard`), anexos y cuevas privadas (`_Cave`), incluso en parcelas ajenas sin permiso de edición.
-    2. Viajar al Insectario desde `BusStop (28, 11)`, donar ejemplares en `NIVInnerInsec` y confirmar que los demás jugadores ven las donaciones replicadas sin fallos visuales y que la densidad percibida de fauna resulta agradable.
+    2. Viajar al Insectario desde `BusStop (28, 11)` y valorar la densidad de fauna.
+    3. Donar la misma especie con dos personajes en `NIVInnerInsec`. Comprobar que cada uno ve su propia donación en la colección y puede recoger la recompensa una vez. Repetir con el osezno (`BearCub`) de Wild Animals y verificar el peluche de oso.

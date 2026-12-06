@@ -47,6 +47,21 @@ namespace Pelican4Ever.Tests
         }
 
         [Theory]
+        [InlineData(true, null, false, true, SaveLoadPromptDecision.ProceedNormally)]
+        [InlineData(true, "", false, true, SaveLoadPromptDecision.ProceedNormally)]
+        [InlineData(false, null, false, true, SaveLoadPromptDecision.ProceedNormally)]
+        [InlineData(true, null, false, false, SaveLoadPromptDecision.PromptToDisableBeforeLoad)]
+        public void DecideOnSaveLoad_AcknowledgedLocalSaveSkipsTheWarning(bool isModEnabled,
+            string? autoHostSaveName, bool isFarmhandSlot, bool acknowledgeLocalSaveLoad,
+            SaveLoadPromptDecision expected)
+        {
+            SaveLoadPromptDecision result = ModActivationLogic.DecideOnSaveLoad(
+                isModEnabled, autoHostSaveName, isFarmhandSlot, acknowledgeLocalSaveLoad);
+
+            Assert.Equal(expected, result);
+        }
+
+        [Theory]
         [InlineData(false, true, ServerConnectPromptDecision.PromptToEnableBeforeConnect)]
         [InlineData(true, true, ServerConnectPromptDecision.ProceedNormally)]
         [InlineData(false, false, ServerConnectPromptDecision.ProceedNormally)]

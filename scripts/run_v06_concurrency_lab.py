@@ -3,14 +3,20 @@
 run_v06_concurrency_lab.py
 ==========================
 Reproducible multi-client load and telemetry harness for Pelican4Ever v0.6
-(TASK-2601 / TASK-2602 / TASK-2604 / TASK-2609 / TASK-2610 / TASK-2611).
+(Épica 30: TASK-3001..3012; previos TASK-2601..2612).
 
 Launches isolated SMAPI client instances under Xephyr (with deterministic lab
 bot identities, headless client rendering via P4E_CLIENT_LAB_HEADLESS=1 for
-background bots and 0 for the visible observer client), polls
-GET /api/v1/host/concurrency in 10s windows, runs reproducible scenarios
-(residences, gathering, transitions), and exports comparable JSON/Markdown
-reports including instrumentation overhead checks.
+background bots and 0 for the visible observer client), controls capture via
+POST /api/v1/host/concurrency, polls GET /api/v1/host/concurrency in 10s windows,
+runs reproducible scenarios (residences, gathering, transitions), and exports
+comparable JSON/Markdown reports including instrumentation overhead checks.
+
+Relación con scripts/synthetic_farmhands_harness.py:
+- synthetic_farmhands_harness.py inyecta carga sintética ligera de handshake/deltas
+  sin levantar SMAPI completo ni dibujado.
+- Este harness levanta clientes SMAPI reales (render headless de laboratorio o cliente
+  observador visible) para medir parches reales, aforo y convergencia en vivo.
 """
 from __future__ import annotations
 
@@ -141,6 +147,8 @@ def prepare_client_dir(
         "AdminApiPort": 0,
         "HeadlessRendering": False,
         "ClientLabHeadlessRendering": True,
+        "AllowUnverifiedGameVersion": True,
+        "RequirePairingWhitelist": False,
         "Modules": {"AdminApi": False},
     }
     (p4e_dest / "config.json").write_text(json.dumps(p4e_cfg, indent=2), encoding="utf-8")
@@ -365,12 +373,12 @@ def main() -> int:
         }
 
         if args.compare_overhead:
-            api_get(args.api_url, args.token, "/api/v1/host/concurrency?instrumentation=off")
+            api_post(args.api_url, args.token, "/api/v1/host/concurrency", {"action": "off"})
             off_samples = collect_windows(args.api_url, args.token, min(60, args.duration_s))
             report["runs"].append({"summary": summarize_samples("instrumentation_off", off_samples), "samples": off_samples})
 
-        api_get(args.api_url, args.token, "/api/v1/host/concurrency?instrumentation=on")
-        api_get(args.api_url, args.token, "/api/v1/host/concurrency?instrumentation=reset")
+        api_post(args.api_url, args.token, "/api/v1/host/concurrency", {"action": "on"})
+        api_post(args.api_url, args.token, "/api/v1/host/concurrency", {"action": "reset"})
         on_samples = collect_windows(args.api_url, args.token, args.duration_s)
         report["runs"].append({"summary": summarize_samples("instrumentation_on", on_samples), "samples": on_samples})
 

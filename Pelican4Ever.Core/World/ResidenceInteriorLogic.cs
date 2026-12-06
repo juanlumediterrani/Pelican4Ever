@@ -13,6 +13,38 @@ namespace Pelican4Ever.Core.World
         // Posiciones mejoradas, espaciosas y alineadas con la Farmhouse vanilla
         public static readonly FurnitureTargetCoordinate BedPlacement = new("Bed", 9, 8, 0);
         public static readonly FurnitureTargetCoordinate TenantBedPlacement = new("TenantBed", 7, 8, 0);
+        public const int HostAgentSafeWakeX = 5;
+        public const int HostAgentSafeWakeY = 9;
+        public const int FarmHouseDoorInteriorX = 3;
+        public const int FarmHouseDoorInteriorY = 11;
+        public const int FarmHouseExitWarpY = 12;
+
+        /// <summary>Indica si una casilla cae dentro de la huella estándar 2×3 de una cama.</summary>
+        public static bool IsInBedFootprint(int tileX, int tileY, int bedX, int bedY, int width = 2, int height = 3)
+        {
+            return tileX >= bedX && tileX < bedX + width && tileY >= bedY && tileY < bedY + height;
+        }
+
+        /// <summary>
+        /// Determina la casilla interior segura para despertar o mantener al anfitrión agente en <c>FarmHouse</c>
+        /// sin pisar la cama ni la salida.
+        /// </summary>
+        public static (int X, int Y) ResolveHostAgentWakeTile(
+            bool currentlyInFarmHouse,
+            int currentX,
+            int currentY,
+            bool currentTileSafe)
+        {
+            if (currentlyInFarmHouse
+                && currentTileSafe
+                && !IsInBedFootprint(currentX, currentY, BedPlacement.TargetX, BedPlacement.TargetY)
+                && !(currentX == FarmHouseDoorInteriorX && currentY >= FarmHouseDoorInteriorY))
+            {
+                return (currentX, currentY);
+            }
+
+            return (HostAgentSafeWakeX, HostAgentSafeWakeY);
+        }
         public static readonly FurnitureTargetCoordinate DiningTablePlacement = new("Table", 5, 6, 0);
         public static readonly FurnitureTargetCoordinate DiningChairPlacement = new("Chair", 4, 6, 1);
         public static readonly FurnitureTargetCoordinate TvPlacement = new("TV", 1, 4, 0);
@@ -70,6 +102,32 @@ namespace Pelican4Ever.Core.World
         {
             // Pasillo directo desde la puerta (3, 11) hacia arriba (3, 7..11)
             return tileX == 3 && tileY >= 7 && tileY <= 11;
+        }
+
+        /// <summary>Marca en el <c>modData</c> de <c>_Home</c>: el mobiliario de inicio ya se ordenó (ADR-0014 §3).</summary>
+        public const string StarterArrangedModDataKey = "Pelican4Ever.StarterFurnitureArranged";
+
+        /// <summary>Marca en el <c>modData</c> de <c>_Home</c>: id del inquilino para el que ya se puso su cama.</summary>
+        public const string TenantBedForModDataKey = "Pelican4Ever.TenantBedFor";
+
+        /// <summary>
+        /// El mobiliario de inicio se ordena una sola vez por residencia, en el host y con la casa sin mejorar.
+        /// Repetirlo al entrar deshacía las colocaciones de los residentes (TASK-2901).
+        /// </summary>
+        public static bool ShouldArrangeStarterInterior(bool isHost, int upgradeLevel, string? arrangedMarker) =>
+            isHost && upgradeLevel <= 0 && string.IsNullOrEmpty(arrangedMarker);
+
+        /// <summary>
+        /// La cama del inquilino se coloca una vez por inquilino. Si un residente la recoge para moverla,
+        /// no se vuelve a crear otra (evita duplicarla).
+        /// </summary>
+        public static (bool AddBed, bool WriteMarker) DecideTenantBed(bool isHost, long? tenantId, string? tenantBedMarker, int bedCount)
+        {
+            if (!isHost || !tenantId.HasValue || tenantId.Value == 0)
+                return (false, false);
+            if (string.Equals(tenantBedMarker, tenantId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                return (false, false);
+            return (bedCount < 2, true);
         }
     }
 }

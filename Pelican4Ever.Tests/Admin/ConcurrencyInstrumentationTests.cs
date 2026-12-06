@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using Pelican4Ever.Core.Admin;
 using Xunit;
 
@@ -106,5 +107,37 @@ public class ConcurrencyInstrumentationTests
         Assert.Equal(0, afterReset.PayloadTotalMessages);
         Assert.Equal(0, afterReset.RootSync.ResidenceDeltasFilteredOutCount);
         Assert.Empty(afterReset.RecentJoinTimings);
+    }
+
+    [Fact]
+    public void ConcurrencyControlRequestAndStatusHistory_TrackRecentWindowsAndActionDtos()
+    {
+        var req = new HostConcurrencyControlRequestDto { Action = "on" };
+        string reqJson = JsonSerializer.Serialize(req);
+        HostConcurrencyControlRequestDto? roundTripReq = JsonSerializer.Deserialize<HostConcurrencyControlRequestDto>(reqJson);
+        Assert.NotNull(roundTripReq);
+        Assert.Equal("on", roundTripReq!.Action);
+
+        var start = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
+        var w1 = new ConcurrencyWindowBuilder(start).BuildSnapshot(start.AddSeconds(10), true, true, 12, 24, 3, 1024, 512);
+        var w2 = new ConcurrencyWindowBuilder(start.AddSeconds(10)).BuildSnapshot(start.AddSeconds(20), true, true, 24, 24, 3, 2048, 1024);
+
+        var dto = new HostConcurrencyStatusDto
+        {
+            ExtendedConcurrency = true,
+            EffectiveMaxConcurrentPlayers = 24,
+            DefaultLocationCapacity = 16,
+            FarmerDeltaBroadcastPeriod = 3,
+            InstrumentationEnabled = true,
+            LatestWindow = w2,
+            History = new List<ConcurrencyWindowSnapshot> { w1, w2 }
+        };
+
+        string dtoJson = JsonSerializer.Serialize(dto);
+        HostConcurrencyStatusDto? roundTripDto = JsonSerializer.Deserialize<HostConcurrencyStatusDto>(dtoJson);
+        Assert.NotNull(roundTripDto);
+        Assert.Equal(2, roundTripDto!.History.Count);
+        Assert.Equal(12, roundTripDto.History[0].ConnectedClientsCount);
+        Assert.Equal(24, roundTripDto.History[1].ConnectedClientsCount);
     }
 }

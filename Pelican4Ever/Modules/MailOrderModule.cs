@@ -159,6 +159,13 @@ namespace Pelican4Ever.Modules
                 FlushActiveShopBuffer();
             }
 
+            if (GeodeMailSessionLogic.ShouldEndGeodeMailSession(
+                    clintGeodeMailSessionActive,
+                    IsActiveMailGeodeMenu(Game1.activeClickableMenu as GeodeMenu)))
+            {
+                FlushGeodeBuffer();
+            }
+
             if (Context.IsMainPlayer)
             {
                 TryDeliverDueOrders();
@@ -178,6 +185,13 @@ namespace Pelican4Ever.Modules
                 FlushActiveShopBuffer();
             }
 
+            if (GeodeMailSessionLogic.ShouldEndGeodeMailSession(
+                    clintGeodeMailSessionActive,
+                    IsActiveMailGeodeMenu(e.NewMenu as GeodeMenu)))
+            {
+                FlushGeodeBuffer();
+            }
+
             if (clintUpgradeMailSessionActive
                 && e.OldMenu is ShopMenu oldShop
                 && string.Equals(oldShop.ShopId, "ClintUpgrade", StringComparison.Ordinal)
@@ -192,6 +206,16 @@ namespace Pelican4Ever.Modules
             if (Context.IsMainPlayer && Context.IsWorldReady)
             {
                 SendOrdersSyncTo(e.Peer.PlayerID);
+                Farmer? connectedFarmer = Game1.GetPlayer(e.Peer.PlayerID);
+                if (connectedFarmer != null && connectedFarmer.daysUntilHouseUpgrade.Value >= 0)
+                {
+                    SendHouseUpgradeStartedToClient(
+                        e.Peer.PlayerID,
+                        connectedFarmer.daysUntilHouseUpgrade.Value,
+                        Math.Min(3, connectedFarmer.HouseUpgradeLevel + 1)
+                    );
+                }
+
                 if (context != null && context.WorldState.PendingToolUpgradeClears.TryGetValue(e.Peer.PlayerID, out PendingToolUpgradeClear? pending))
                 {
                     ReconcilePendingToolUpgradeClearsOnHost();
@@ -265,7 +289,12 @@ namespace Pelican4Ever.Modules
             int items = GetItemOrdersSnapshot().Count(o => o.PlayerId == playerId);
             int buildings = GetBuildingOrdersSnapshot().Count(o => o.PlayerId == playerId || IsSharedOrderTarget(o.TargetLocationName, playerId));
             int animals = GetAnimalOrdersSnapshot().Count(o => o.PlayerId == playerId || IsSharedOrderTarget(o.TargetLocationName, playerId));
-            return items + buildings + animals;
+            int activeHouseUpgrade = Game1.player != null
+                && playerId == Game1.player.UniqueMultiplayerID
+                && Game1.player.daysUntilHouseUpgrade.Value >= 0
+                ? 1
+                : 0;
+            return items + buildings + animals + activeHouseUpgrade;
         }
 
         private static MailOrderPlayerProgress BuildLocalPlayerProgress()
@@ -355,6 +384,26 @@ namespace Pelican4Ever.Modules
                 choices.Add(new Response("PendingStatus", I18n.Get("mailbox.menu.view_pending", new { count = pendingCount })));
             }
 
+            string? slotId = VisitorPermissionLogic.ResidenceSlotOf(location.NameOrUniqueName);
+            DoorAssignment? assignment = !string.IsNullOrWhiteSpace(slotId)
+                ? context?.WorldState.Doors.Values.FirstOrDefault(d => string.Equals(d.FarmSlotId, slotId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            DoorModel? door = assignment != null
+                ? FarmSlotModule.RegisteredDoors.FirstOrDefault(d => string.Equals(d.DoorId, assignment.DoorId, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            if (assignment != null && door != null)
+            {
+                if (assignment.OwnerId == myId)
+                {
+                    choices.Add(new Response("Tenancy", TownMailboxModule.BuildTenancyMenuLabel(assignment)));
+                }
+                else if (assignment.TenantId == myId)
+                {
+                    choices.Add(new Response("LeaveTenancy", I18n.Get("mailbox.menu.leave_tenancy")));
+                }
+            }
+
             choices.Add(new Response("Cancel", I18n.Get("dialog.cancel")));
 
             QuestionDialog.Ask(
@@ -373,6 +422,14 @@ namespace Pelican4Ever.Modules
                     else if (answer == "PendingStatus")
                     {
                         ShowPendingOrdersDialog();
+                    }
+                    else if (answer == "Tenancy" && assignment != null && door != null)
+                    {
+                        TownMailboxModule.ShowTenancyManagementDialog(door, assignment);
+                    }
+                    else if (answer == "LeaveTenancy" && door != null)
+                    {
+                        TownMailboxModule.ConfirmLeaveTenancy(door);
                     }
                 }
             );
@@ -452,6 +509,15 @@ namespace Pelican4Ever.Modules
             {
                 string dateText = FormatGameDay(aOrder.DeliveryGameDay);
                 lines.Add(I18n.Get("mailbox.orders.pending_animal_line", new { name = aOrder.AnimalName, type = aOrder.AnimalType, date = dateText }));
+            }
+
+            if (Game1.player != null && Game1.player.daysUntilHouseUpgrade.Value >= 0)
+            {
+                lines.Add(I18n.Get("mailbox.orders.active_house_upgrade", new
+                {
+                    level = Math.Min(3, Game1.player.HouseUpgradeLevel + 1),
+                    days = Game1.player.daysUntilHouseUpgrade.Value
+                }));
             }
 
             if (lines.Count == 0)
@@ -674,6 +740,7 @@ namespace Pelican4Ever.Modules
             }
 
             context.Monitor.Log($"[MailOrder] Pedido de {lines.Count} línea(s) en '{shopId}' registrado para jugador {playerId} (entrega día {deliveryDay} a las 12:00).", LogLevel.Info);
+            PersistMailOrderState();
             BroadcastOrdersSync();
         }
 
@@ -768,7 +835,22 @@ namespace Pelican4Ever.Modules
                         HandleToolUpgradeClearAckOnHost(e.FromPlayerID, e.ReadAs<ToolUpgradeClearAckPayload>());
                     }
                     break;
+
+                case MailOrderMessages.HouseUpgradeStarted:
+                    if (!Context.IsMainPlayer && e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
+                    {
+                        HandleHouseUpgradeStartedOnClient(e.ReadAs<HouseUpgradeStartedPayload>());
+                    }
+                    break;
             }
+        }
+
+        private static void PersistMailOrderState()
+        {
+            if (context == null || !Context.IsMainPlayer)
+                return;
+
+            context.Helper.Data.WriteSaveData(ServerWorldState.SaveDataKey, context.WorldState);
         }
 
         private static void BroadcastOrdersSync()

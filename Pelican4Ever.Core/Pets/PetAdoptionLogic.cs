@@ -200,6 +200,39 @@ namespace Pelican4Ever.Core.Pets
             return fallbackOwnerId;
         }
 
+        /// <summary>
+        /// Las mascotas son de la residencia (ADR-0014): el propietario y el inquilino pueden disparar la adopción.
+        /// Devuelve el jugador que actúa si es residente; si no, el propietario de la ranura (que no le dejará adoptar).
+        /// </summary>
+        public static long ResolveAdoptionSlotOwner(long playerId, long slotOwnerId, long? slotTenantId)
+        {
+            if (playerId != 0 && (playerId == slotOwnerId || (slotTenantId.HasValue && slotTenantId.Value == playerId)))
+                return playerId;
+            return slotOwnerId;
+        }
+
+        /// <summary>
+        /// Decide si el cliente debe retirar una mascota de su residencia. Las mascotas de la residencia (las que tienen
+        /// su casa en una de sus ubicaciones) se quedan aunque las adoptara el otro residente o un ex-inquilino (ADR-0014).
+        /// </summary>
+        public static bool IsForeignPetForResidence(
+            bool isOwnPet,
+            bool isAdoptionPreview,
+            string? petHomeLocationName,
+            IEnumerable<string> residenceLocationNames)
+        {
+            if (isOwnPet || isAdoptionPreview)
+                return false;
+            if (string.IsNullOrWhiteSpace(petHomeLocationName))
+                return true;
+            foreach (string name in residenceLocationNames)
+            {
+                if (string.Equals(name, petHomeLocationName, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            return true;
+        }
+
         /// <summary>Indica si solo el propietario (o un dueño aún sin reclamar) puede reclamar/gestionar la mascota.</summary>
         public static bool CanClaimOrManagePet(long petOwnerId, long actingPlayerId)
         {

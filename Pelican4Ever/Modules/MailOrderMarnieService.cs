@@ -140,12 +140,7 @@ namespace Pelican4Ever.Modules
                 return true;
 
             __instance.freeze = false;
-            if (__instance.upArrow != null && __instance.downArrow != null)
-            {
-                bool showScroll = PurchaseAnimalsMenu.GetOffScreenRows(__instance.animalsToPurchase.Count) > 0;
-                __instance.upArrow.visible = showScroll;
-                __instance.downArrow.visible = showScroll;
-            }
+            AndroidMenuCompat.UpdatePurchaseAnimalsScrollArrows(__instance, __instance.animalsToPurchase.Count);
             if (__instance.doneNamingButton != null)
                 __instance.doneNamingButton.visible = false;
             if (__instance.randomButton != null)
@@ -238,6 +233,7 @@ namespace Pelican4Ever.Modules
             order.PlayerId = playerId;
             context.WorldState.PendingAnimalOrders.Add(order);
             context.Monitor.Log($"[MailOrder] Animal '{order.AnimalType}' ({order.AnimalName}) programado para {playerId} en '{order.TargetLocationName}' (día {order.DeliveryGameDay} a las 12:00).", LogLevel.Info);
+            PersistMailOrderState();
             BroadcastOrdersSync();
         }
 
@@ -252,11 +248,7 @@ namespace Pelican4Ever.Modules
             if (building?.GetIndoors() is not AnimalHouse animalHouse || animalHouse.isFull())
             {
                 // Si el corral fue demolido o llenado, reembolsar el importe al jugador
-                Farmer? buyer = Game1.GetPlayer(order.PlayerId);
-                if (buyer != null && buyer.isActive())
-                    DailyRolloverModule.SetFarmerMoney(buyer, buyer.Money + order.PricePaid);
-                else
-                    context.WorldState.GetOrCreatePlayer(order.PlayerId, string.Empty).PendingMarketGold += order.PricePaid;
+                RefundOrderPaymentOnHost(order.PlayerId, order.PricePaid);
 
                 NotifyPlayerIfOnline(order.PlayerId, I18n.Get("mailbox.orders.animal_refunded", new { name = order.AnimalName }));
                 return true;

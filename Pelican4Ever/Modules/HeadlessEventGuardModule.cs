@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Pelican4Ever.Core.Admin;
 using Pelican4Ever.Core.Server;
+using Pelican4Ever.Core.World;
 using Pelican4Ever.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
@@ -20,6 +21,9 @@ namespace Pelican4Ever.Modules
         private const int ActionCooldownTicks = 30;
         private const int HardEventTimeoutSeconds = 20;
 
+        private static volatile bool blockingEventSnapshot;
+        private static volatile string? activeMenuNameSnapshot;
+
         private ModContext? context;
         private int stuckTicks;
         private int cooldownTicks;
@@ -28,6 +32,10 @@ namespace Pelican4Ever.Modules
         public string Name => "HeadlessEventGuard";
 
         public ModuleSide Side => ModuleSide.Host;
+
+        /// <summary>Instantánea sin bloqueo de hilo de evento/menú activo para <c>GET /api/v1/host/health</c> (TASK-2701).</summary>
+        public static (bool BlockingEventActive, string? ActiveMenuName) GetBlockingStateSnapshot()
+            => (blockingEventSnapshot, activeMenuNameSnapshot);
 
         public void Register(ModContext ctx)
         {
@@ -42,33 +50,47 @@ namespace Pelican4Ever.Modules
             stuckTicks = 0;
             cooldownTicks = 0;
             episodeLogged = false;
+            blockingEventSnapshot = false;
+            activeMenuNameSnapshot = null;
         }
 
         private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
             if (context == null || !Context.IsMainPlayer || !Context.IsWorldReady)
-                return;
-
-            if (string.IsNullOrEmpty(context.Config.AutoHostSaveName) || !context.Config.AutoResolveHostEvents)
             {
-                ResetState();
+                blockingEventSnapshot = false;
+                activeMenuNameSnapshot = null;
                 return;
             }
 
             HostBlockingMenuKind menuKind = ClassifyMenu(Game1.activeClickableMenu);
             bool hasCurrentEvent = Game1.CurrentEvent != null;
             bool isEventUp = Game1.eventUp;
+            blockingEventSnapshot = hasCurrentEvent || isEventUp;
+            activeMenuNameSnapshot = Game1.activeClickableMenu?.GetType().Name;
 
-            if (!HostEventGuardLogic.IsBlockingState(hasCurrentEvent, isEventUp, menuKind))
+            if (string.IsNullOrEmpty(context.Config.AutoHostSaveName) || !context.Config.AutoResolveHostEvents)
             {
-                ResetState();
+                stuckTicks = 0;
+                cooldownTicks = 0;
+                episodeLogged = false;
                 return;
             }
 
-            if (DailyRolloverModule.IsBusy
+            if (!HostEventGuardLogic.IsBlockingState(hasCurrentEvent, isEventUp, menuKind))
+            {
+                stuckTicks = 0;
+                cooldownTicks = 0;
+                episodeLogged = false;
+                return;
+            }
+
+            bool isShippingMenu = menuKind == HostBlockingMenuKind.ShippingMenu;
+            bool hasActiveLease = HeadlessRenderModule.Leases.HasActive(DateTime.UtcNow);
+            if ((DailyRolloverModule.IsBusy && !isShippingMenu)
                 || Game1.isFestival()
                 || HostEventRelayModule.IsRelayActive
-                || HeadlessRenderModule.Leases.HasActive(DateTime.UtcNow))
+                || (hasActiveLease && (!context.Config.AgentHost || !(hasCurrentEvent || isEventUp || isShippingMenu))))
             {
                 stuckTicks = 0;
                 cooldownTicks = 0;
@@ -83,7 +105,14 @@ namespace Pelican4Ever.Modules
             }
 
             DialogueBox? dialogueBox = Game1.activeClickableMenu as DialogueBox;
+            ShippingMenu? shippingMenu = Game1.activeClickableMenu as ShippingMenu;
             string[] responseKeys = ExtractResponseKeys(dialogueBox);
+            NPC? speaker = dialogueBox?.characterDialogue?.speaker;
+            bool hasExternalSpeakerControl = speaker != null
+                && (speaker.modData.ContainsKey(NpcShopkeeperLogic.CorazonPelicanControlKey)
+                    || speaker.modData.ContainsKey(HostEventGuardLogic.CorazonPelicanDialogueKey));
+            string? mailTitle = (Game1.activeClickableMenu as LetterViewerMenu)?.mailTitle;
+            bool isExternalModDialogueOrLetter = HostEventGuardLogic.IsExternalControlledMenu(hasExternalSpeakerControl, mailTitle);
 
             int delayTicks = Math.Max(1, context.Config.HostEventAutoResolveDelaySeconds) * 60;
             int hardTimeoutTicks = Math.Max(delayTicks, HardEventTimeoutSeconds * 60);
@@ -97,16 +126,20 @@ namespace Pelican4Ever.Modules
                 IsRolloverBusy = DailyRolloverModule.IsBusy,
                 IsFestival = Game1.isFestival(),
                 IsRelayActive = HostEventRelayModule.IsRelayActive,
-                HasActiveRenderLease = HeadlessRenderModule.Leases.HasActive(DateTime.UtcNow),
+                HasActiveRenderLease = hasActiveLease,
                 HasCurrentEvent = hasCurrentEvent,
                 IsEventUp = isEventUp,
                 IsEventSkippable = Game1.CurrentEvent?.skippable ?? false,
                 ActiveMenuKind = menuKind,
+                CanShippingMenuReceiveInput = shippingMenu?.CanReceiveInput() ?? false,
                 IsDialogueQuestion = dialogueBox?.isQuestion ?? false,
                 IsDialogueTransitioning = dialogueBox?.transitioning ?? false,
                 DialogueSafetyTimer = dialogueBox?.safetyTimer ?? 0,
                 ResponseKeys = responseKeys,
                 LastQuestionKey = Game1.currentLocation?.lastQuestionKey,
+                IsExternalModDialogueOrLetter = isExternalModDialogueOrLetter,
+                AgentHostEnabled = context.Config.AgentHost,
+                RenderLeaseVanillaEventTimeoutTicks = HardEventTimeoutSeconds * 60,
                 StuckTicks = stuckTicks,
                 DelayTicks = delayTicks,
                 HardEventTimeoutTicks = hardTimeoutTicks
@@ -189,6 +222,28 @@ namespace Pelican4Ever.Modules
                     break;
                 }
 
+                case HostEventGuardActionKind.ConfirmShippingMenu when Game1.activeClickableMenu is ShippingMenu shipping:
+                {
+                    if (!shipping.CanReceiveInput())
+                        return;
+
+                    if (shipping.currentPage != -1 && shipping.backButton != null)
+                    {
+                        detail = $"ConfirmShippingMenu(backFromPage={shipping.currentPage})";
+                        var backBounds = shipping.backButton.bounds;
+                        shipping.receiveLeftClick(backBounds.Center.X, backBounds.Center.Y, playSound: false);
+                        break;
+                    }
+
+                    if (shipping.okButton == null)
+                        return;
+
+                    detail = "ConfirmShippingMenu(okButton)";
+                    var okBounds = shipping.okButton.bounds;
+                    shipping.receiveLeftClick(okBounds.Center.X, okBounds.Center.Y, playSound: false);
+                    break;
+                }
+
                 default:
                     return;
             }
@@ -221,6 +276,7 @@ namespace Pelican4Ever.Modules
             ConfirmationDialog => HostBlockingMenuKind.ConfirmationDialog,
             NamingMenu => HostBlockingMenuKind.NamingMenu,
             LetterViewerMenu => HostBlockingMenuKind.LetterViewerMenu,
+            ShippingMenu => HostBlockingMenuKind.ShippingMenu,
             _ => HostBlockingMenuKind.Other
         };
 

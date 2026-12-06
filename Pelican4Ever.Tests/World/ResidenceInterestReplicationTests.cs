@@ -95,4 +95,41 @@ public class ResidenceInterestReplicationTests
         tracker.OnPeerDisconnected(owner);
         Assert.True(tracker.NeedsFullSnapshotBeforeDeltas(owner, root));
     }
+
+    [Fact]
+    public void RecordClientDeltaRebroadcast_KeepsSenderSyncedWhileInvalidatingAbsentPeers()
+    {
+        var tracker = new ResidenceRootSyncTracker();
+        const string root = "Pelican4Ever_Farm_07";
+        long sender = 2001L;
+        long observer = 2002L;
+        long absentVisitor = 2003L;
+
+        tracker.RecordFullSync(sender, root);
+        tracker.RecordFullSync(observer, root);
+        tracker.RecordFullSync(absentVisitor, root);
+
+        // Simula ausencia de absentVisitor manteniendo vivo al emisor en la raíz.
+        tracker.InvalidateRootForAbsentPeers(root, new[] { sender, observer });
+        tracker.RecordClientDeltaRebroadcast(root, sender, new[] { observer });
+
+        Assert.False(tracker.NeedsFullSnapshotBeforeDeltas(sender, root));
+        Assert.False(tracker.NeedsFullSnapshotBeforeDeltas(observer, root));
+        Assert.True(tracker.NeedsFullSnapshotBeforeDeltas(absentVisitor, root));
+
+        // Incluso estando solo el emisor (lista de destinatarios vacía), no debe autoinvalidarse.
+        tracker.InvalidateRootForAbsentPeers(root, new[] { sender });
+        tracker.RecordClientDeltaRebroadcast(root, sender, Array.Empty<long>());
+
+        Assert.False(tracker.NeedsFullSnapshotBeforeDeltas(sender, root));
+        Assert.True(tracker.NeedsFullSnapshotBeforeDeltas(observer, root));
+    }
+
+    [Fact]
+    public void ShouldSkipRedundantDeltaAfterFullSync_SkipsOnlyType6AfterSnapshot()
+    {
+        Assert.True(LocationCullingLogic.ShouldSkipRedundantDeltaAfterFullSync(messageType: 6, justSentFullSnapshot: true));
+        Assert.False(LocationCullingLogic.ShouldSkipRedundantDeltaAfterFullSync(messageType: 6, justSentFullSnapshot: false));
+        Assert.False(LocationCullingLogic.ShouldSkipRedundantDeltaAfterFullSync(messageType: 7, justSentFullSnapshot: true));
+    }
 }

@@ -183,6 +183,13 @@ namespace Pelican4Ever.Core.Config
         /// <summary>Si es false, Pelican 4Ever permanece desactivado internamente en el cliente para jugar otras partidas o mods sin quitar archivos.</summary>
         public bool Enabled { get; set; } = true;
 
+        /// <summary>
+        /// Conformidad explícita del dueño con cargar una partida local con Pelican 4Ever activo.
+        /// Con true no se muestra el aviso «Pelican 4Ever Is Enabled» al pulsar la ranura; el mod sigue
+        /// aplicando su reloj y sus reglas. Por defecto false: el aviso se mantiene.
+        /// </summary>
+        public bool AcknowledgeLocalSaveLoad { get; set; } = false;
+
         /// <summary>Si es true, el host se marca como host dedicado nativo (1.6.15+) y se oculta al jugador anfitrión.</summary>
         public bool DedicatedServerMode { get; set; } = true;
 
@@ -190,15 +197,10 @@ namespace Pelican4Ever.Core.Config
         public bool RequireClientMod { get; set; } = true;
 
         /// <summary>
-        /// Si es true (por defecto), solo pueden acceder los dispositivos emparejados en la lista blanca o las conexiones
-        /// cuya IP tenga una invitación activa (<c>p4e_pair_allow &lt;usuario&gt; &lt;ip&gt;</c>) pendiente de introducir el código de pairing.
+        /// Si es true (por defecto), solo pueden acceder los dispositivos cuya clave pública ECDSA P-256
+        /// (<c>P4E\x02</c>) esté autorizada en la lista blanca (<c>AuthorizedDevices</c>).
         /// </summary>
         public bool RequirePairingWhitelist { get; set; } = true;
-
-        /// <summary>
-        /// Horas de validez de un código de emparejamiento asíncrono desde que se genera (por defecto 72h = 3 días).
-        /// </summary>
-        public int PairingInviteTtlHours { get; set; } = 72;
 
         /// <summary>
         /// Si es true, impide a los jugadores que no sean el anfitrión usar herramientas de trabajo, colocar objetos/bombas
@@ -206,6 +208,12 @@ namespace Pelican4Ever.Core.Config
         /// Desactivado (<c>false</c>) por defecto.
         /// </summary>
         public bool ProtectPublicHubs { get; set; } = false;
+
+        /// <summary>
+        /// Si es true (por defecto), oculta las direcciones IP de los clientes en los avisos de chat
+        /// (conexión, desconexión y <c>/list</c>) y evita enviarlas en los paquetes de introducción de jugadores.
+        /// </summary>
+        public bool HideClientIpInChat { get; set; } = true;
 
         /// <summary>
         /// Resto del modpack que debe tener cada cliente (UniqueID de SMAPI), además de Pelican 4Ever. La versión exigida es
@@ -227,6 +235,13 @@ namespace Pelican4Ever.Core.Config
         /// <summary>Número de huecos de granja (= puertas reclamables) declarados en Data/Locations (1..16, 32 o 64).</summary>
         public int FarmSlotCount { get; set; } = 4;
 
+        /// <summary>
+        /// Reasignación de portales a residencias (<c>DoorId → SlotId</c>, v0.5.8). La residencia no se mueve: solo
+        /// cambia el portal que lleva a ella. El host la envía a los clientes; si es inválida se ignora entera y se avisa.
+        /// Ejemplo: <c>{"Farm_Portal_05": "Pelican4Ever_Farm_01", "Farm_Portal_01": "Pelican4Ever_Farm_05"}</c>.
+        /// </summary>
+        public Dictionary<string, string> DoorSlotOverrides { get; set; } = new();
+
         /// <summary>Habilita concurrencia ampliada por encima de 16 clientes y control de aforo por mapa (ADR-0011, requiere reinicio).</summary>
         public bool ExtendedConcurrency { get; set; } = false;
 
@@ -239,13 +254,13 @@ namespace Pelican4Ever.Core.Config
         /// <summary>Ajustes explícitos de aforo por nombre de ubicación (tienen precedencia sobre <see cref="DefaultLocationCapacity"/>).</summary>
         public Dictionary<string, int> LocationCapacityOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Activa la captura periódica en ventanas de 10 s de telemetría de red y tick (TASK-2601).</summary>
+        /// <summary>Activa la captura periódica en ventanas de 10 s de telemetría de red y tick (TASK-3001 / TASK-2601).</summary>
         public bool EnableConcurrencyInstrumentation { get; set; } = false;
 
         /// <summary>Cadencia en ticks de difusión de deltas de jugador (<c>farmerDeltaBroadcastPeriod</c>: 3 o 6) con concurrencia ampliada.</summary>
         public int FarmerDeltaBroadcastPeriod { get; set; } = 3;
 
-        /// <summary>Suprime el dibujado en clientes de laboratorio en partida cuando es true (TASK-2602).</summary>
+        /// <summary>Suprime el dibujado en clientes de laboratorio en partida cuando es true (TASK-3002 / TASK-2602).</summary>
         public bool ClientLabHeadlessRendering { get; set; } = false;
 
         /// <summary>Capacidad efectiva de clientes simultáneos aplicada a transporte, admisión e inactividad.</summary>
@@ -532,8 +547,10 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(FirstAnnexPriceMultiplier)} no puede ser negativo.");
             if (SecondAnnexPriceMultiplier < 0)
                 errors.Add($"{nameof(SecondAnnexPriceMultiplier)} no puede ser negativo.");
-            if (AdminApiPort is < 1024 or > 65535)
-                errors.Add($"{nameof(AdminApiPort)} debe situarse entre 1024 y 65535.");
+            // 0 desactiva la API (AdminApiModule no abre el listener); cualquier otro valor debe ser un
+            // puerto no privilegiado válido. Los clientes sintéticos del banco de carga usan 0.
+            if (AdminApiPort != 0 && (AdminApiPort < 1024 || AdminApiPort > 65535))
+                errors.Add($"{nameof(AdminApiPort)} debe ser 0 (API desactivada) o situarse entre 1024 y 65535.");
             if (FestivalWindowStart >= FestivalWindowEnd || FestivalWindowEnd > 2550)
                 errors.Add($"La ventana de festival ({FestivalWindowStart}-{FestivalWindowEnd}) debe ser creciente y terminar como muy tarde a las 2550.");
             if (TravelingCartClosingTime is < 600 or > 2600)
@@ -556,8 +573,6 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(MinimumSmapiVersion)} debe tener formato de versión semántica (ej. '4.1.0'). Valor: '{MinimumSmapiVersion}'.");
             if (!AllowUnverifiedGameVersion && (VerifiedGameVersions == null || !VerifiedGameVersions.Exists(v => !string.IsNullOrWhiteSpace(v))))
                 errors.Add($"{nameof(VerifiedGameVersions)} debe contener al menos una versión verificada salvo que {nameof(AllowUnverifiedGameVersion)} sea true.");
-            if (PairingInviteTtlHours is < 1 or > 720)
-                errors.Add($"{nameof(PairingInviteTtlHours)} debe estar entre 1 y 720 horas. Valor: {PairingInviteTtlHours}.");
             foreach (string id in RequiredClientMods ?? new List<string>())
             {
                 if (!Pelican4Ever.Core.Networking.ClientModRequirements.IsValidUniqueId(id))

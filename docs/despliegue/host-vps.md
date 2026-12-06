@@ -295,6 +295,7 @@ puerto `24642` (en el menú, *Conexión Directa*).
 Claves en `config.json` (requieren reiniciar el servidor):
 - `FarmSlotCount`: `1..16`, `32` o `64`. Al pasar de `16` a `32` o `64`, se abren dos gates al este de `Maps/Town` (junto a la Herrería y al Museo) y los puentes `4..7` o `4..15` sin alterar las 16 residencias base. No es seguro desescalar por debajo de la residencia reclamada más alta; el host elevará automáticamente el efectivo al mínimo que la conserve.
 - `MaxConcurrentPlayers` (`1..16`, por defecto `16`) y `AdmissionQueueCapacity` (`0..32`, por defecto `16`).
+- `DoorSlotOverrides` (v0.5.8, por defecto vacío): reasigna qué residencia hay detrás de cada portal, sin mover la granja. Ejemplo para llevar las dos residencias del norte de la Plaza al norte del puente 1 y dejar libres esos portales: `{"Farm_Portal_05": "Pelican4Ever_Farm_01", "Farm_Portal_06": "Pelican4Ever_Farm_02", "Farm_Portal_01": "Pelican4Ever_Farm_05", "Farm_Portal_02": "Pelican4Ever_Farm_06"}`. Cada residencia debe quedar tras un solo portal y cada portal tiene que existir con el `FarmSlotCount` configurado (el puente 1 exige `FarmSlotCount >= 5`); si no, se ignora la tabla entera y el registro de SMAPI dice por qué. Al cargar la partida, los reclamos (dueño, inquilino, política, amigos) se trasladan con su residencia al portal nuevo. El host envía la tabla a los clientes, que necesitan `0.5.8` o posterior.
 - `ReconnectGraceMinutes` (`0..30`, por defecto `5`): reserva de plaza tras caída de red.
 - `IdleKickMinutes` (por defecto `30`, `0` desactiva) e `IdleKickWarningMinutes` (por defecto `2`): expulsión por inactividad solo cuando los conectados superan `MaxConcurrentPlayers / 2`.
 
@@ -333,23 +334,16 @@ El catálogo completo de rutas y de comandos remotos está en [../host-api.md](.
 
 ### Dar de alta a un jugador
 
-1. Crea una **invitación** ligada a la IP del jugador (código de 6 caracteres, un solo uso,
-   caducidad `PairingInviteTtlHours`, por defecto 72 h):
+1. El jugador conecta una vez por *Conexión Directa*: el servidor valida su saludo ECDSA (`P4E\x02`), registra la observación en memoria (15 min) y lo desconecta mostrando su **huella corta** (12 hexadecimales).
+2. En el despliegue con Yuki (`#pelican-gate`), el jugador pega la huella en `#pelican-gate` para quedar admitido automáticamente (si `auto-approve` está activo) con su `@usuario` de Discord como alias. Para aprobación manual directa vía API remota:
    ```bash
    curl -s -X POST -H "$H" http://127.0.0.1:8085/api/v1/host/command \
-     -d '{"command":"p4e_pair_allow","args":["nombre","IP_DEL_JUGADOR"]}'
+     -d '{"command":"p4e_pair_approve","args":["a1b2c3d4e5f6","alias_discord"]}'
    ```
-2. El jugador conecta una vez: el servidor registra la solicitud y lo desconecta mostrando su
-   **huella corta** (12 hexadecimales).
-3. Aprueba la huella:
-   ```bash
-   curl -s -X POST -H "$H" http://127.0.0.1:8085/api/v1/host/command \
-     -d '{"command":"p4e_pair_approve","args":["a1b2c3d4e5f6"]}'
-   ```
-4. El jugador vuelve a conectar y entra.
+3. El jugador vuelve a conectar y entra.
 
-`p4e_pair_list` muestra dispositivos autorizados, invitaciones vivas, solicitudes pendientes y
-los últimos intentos bloqueados. `p4e_pair_revoke <usuario|huella|id>` revoca un dispositivo y
+`p4e_pair_list` muestra dispositivos ECDSA autorizados, observaciones recientes (15 min) y
+los últimos intentos bloqueados. `p4e_pair_revoke <huella_alias_discord_o_id>` revoca un dispositivo y
 expulsa a sus jugadores conectados.
 
 ---
@@ -405,7 +399,7 @@ sudo systemctl start pelican4ever-vps
 | `Address already in use` | El UDP `24642` ya está ocupado: otra instancia de Stardew o un proceso previo | `sudo ss -lunp \| grep 24642` · `pgrep -af Stardew` · el módulo espera hasta 60 s y luego lo dice en el log |
 | «Configuración inválida» | Clave de `config.json` con valor no permitido | El log lista **todos** los errores; corrige y reinicia |
 | La API responde 401 | Token ausente, incorrecto o con el valor inseguro por defecto | `curl -H "Authorization: Bearer $TOKEN" ...`; cambia `AdminApiToken` |
-| La API no responde | `AdminApiPort <= 0`, token inseguro o partida no cargada | La API **solo** escucha con la partida cargada; mira el log |
+| La API no responde | `AdminApiPort = 0` (desactivada), token inseguro o partida no cargada | La API **solo** escucha con un puerto válido y la partida cargada; mira el log |
 | CPU al 100 % con la partida cargada | Dibujado por CPU activo | `HeadlessRendering: true` y `ListenForConsoleInput: false` en `SMAPI-config.json` |
 | Un cliente es expulsado al entrar | Versión del mod o del modpack distinta | El log del servidor dice el motivo exacto (`player.rejected`) |
 | La partida no carga al arrancar | `AutoHostSaveName` no coincide con la carpeta | El log dice `SaveMissing`; comprueba el nombre exacto de la carpeta en `Saves/` |

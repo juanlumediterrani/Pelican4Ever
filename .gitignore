@@ -48,8 +48,13 @@ scripts/rd_styles_catalog.json
 scripts/test_walking_animation.py
 scripts/build_putre_*.py
 
-# Agent tooling & local metadata
-.agents/
+# Agent tooling & local metadata (keep project skills & declarative configs)
+.agents/*
+!.agents/skills/
+!.agents/skills/**
+!.agents/skills.json
+!.agents/plugins.json
+!.agents/hooks.json
 
 # Operating system artifacts
 .DS_Store
@@ -58,3 +63,10 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+
+# Mapas TMX paralelos (TASK-2801): hojas vanilla extraídas del juego (se regeneran con exporttmx),
+# bases .generado.tmx y temporales; los .tmx y manifest.json sí se versionan.
+maps/tmx/*.png
+!maps/tmx/z_Pelican4Ever_SteppingStones.png
+maps/tmx/*.generado.tmx
+maps/tmx/.*.tmp.tmx

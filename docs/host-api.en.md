@@ -466,7 +466,7 @@ Returns the status of Putre's admission protocol (`MaxSlots` = 2, `UsedSlots`, `
 
 ### `GET /api/v1/host/health`
 
-Returns the atomic host health snapshot (`HostHealthDto`), read **directly from the HTTP thread without going through `MainThreadActionQueue`**, so it responds even when the main game thread is hung or the host is in `Lockdown` with no save loaded (ADR-0010).
+Returns the atomic host health snapshot (`HostHealthDto`), read **directly from the HTTP thread without going through `MainThreadActionQueue`**, so it responds even when the main game thread is hung or the host is in `Lockdown` with no save loaded (ADR-0013).
 
 **`200 OK` response (`HostHealthDto`):**
 ```json
@@ -489,10 +489,6 @@ Returns the atomic host health snapshot (`HostHealthDto`), read **directly from 
   "UptimeSeconds": 3612.5
 }
 ```
-
-### `GET /api/v1/host/concurrency`
-
-Returns effective extended concurrency settings, per-map capacity and occupancy, and the latest 10-second telemetry window (`HostConcurrencyStatusDto`: messages and bytes by type and recipient split between host-generated and client rebroadcasts, transport upload/download, tick work median/p95/max, cadence, instrumentation overhead, root traversal, CPU, memory, and join timings). Optionally accepts `?instrumentation=on|off|reset` to toggle or reset capture in the lab.
 
 ---
 

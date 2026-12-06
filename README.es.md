@@ -2,11 +2,17 @@
 
 🌐 **Idiomas:** [English](README.md) | Español
 
-Mod para **Stardew Valley 1.6.15** (SMAPI 4.1+) que transforma el modo multijugador cooperativo en un **mundo persistente en tiempo real (escala 1:1)** diseñado para servidores dedicados 24/7 de **hasta 16 jugadores**.
+Mod para **Stardew Valley 1.6.15** (SMAPI 4.1+; clientes **Android** en **Stardew Valley 1.6.15.3** probados en **SMAPI v4.3.2.1** / **SMAPI Launcher v1.1.7** de NRTnarathip, **solo modo cliente**) que transforma el modo multijugador cooperativo en un **mundo persistente en tiempo real (escala 1:1)** diseñado para servidores dedicados 24/7 de **hasta 16 jugadores**.
 
 Incluye residencias privadas personalizables accesibles desde la Plaza Central y una red determinista de puentes, 8 tipos auténticos de granja con anexos temáticos en miniatura (40×32), economía comunitaria persistente, descanso asíncrono sin desmayos forzados, supervisión DevOps remota mediante API REST, y soporte nativo para agentes autónomos.
 
 ---
+
+## Ubicación de los checkouts
+
+Pelican-4Ever (el mod) y Stardew Voyager (el arnés) son repositorios independientes. Si se usan desde un workspace compartido, pueden exponerse como checkouts o enlaces en `projects/Pelican-4Ever` y `projects/stardew-voyager`. No hace falta mover partidas ni cambiar de rama para crear esos accesos.
+
+El checkout de Pelican contiene el código del mod; no es el directorio de instalación de SMAPI ni el de las partidas.
 
 ## 🚀 Servidor Preview y Acceso para Testers
 
@@ -69,8 +75,10 @@ Para ver las instrucciones detalladas paso a paso, consulta la [Guía del servid
 
 ## 📚 Documentación Técnica
 
+* [Índice Operativo del Brain (`AGENTS.md`)](AGENTS.md) — Enrutamiento para agentes de IA, rutas prohibidas y regla de *write-back*
 * [Guía del servidor preview](docs/servidor-preview.md) — [EN](docs/servidor-preview.en.md) · [中文](docs/servidor-preview.zh-CN.md)
 * [Guía de modo cliente](docs/despliegue/cliente.md) — [EN](docs/despliegue/cliente.en.md) · [中文](docs/despliegue/cliente.zh-CN.md)
+* [Guía de cliente Android (solo modo cliente)](docs/despliegue/cliente-android.md) — [EN](docs/despliegue/cliente-android.en.md) · [中文](docs/despliegue/cliente-android.zh-CN.md)
 * [Anfitrión en un VPS](docs/despliegue/host-vps.md) — [EN](docs/despliegue/host-vps.en.md) · [中文](docs/despliegue/host-vps.zh-CN.md)
 * [Anfitrión en local](docs/despliegue/host-local.md) — [EN](docs/despliegue/host-local.en.md) · [中文](docs/despliegue/host-local.zh-CN.md)
 * [Índice de documentación (`docs/README.md`)](docs/README.md)

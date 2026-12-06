@@ -1,9 +1,9 @@
 # 客户端模式：在 Pelican 4Ever 服务器上游玩
 
-指南：在你的设备（PC、Steam Deck，或你使用的任何设备）上安装模组并进入 Pelican
+指南：在你的设备（PC、Steam Deck 或 Android——仅限客户端模式）上安装模组并进入 Pelican
 4Ever 服务器：官方测试服务器，或你自己托管的服务器。
 
-相关文档：[servidor-preview.md](../servidor-preview.zh-CN.md)（进入官方测试
+相关文档：[cliente-android.zh-CN.md](cliente-android.zh-CN.md)（Android 客户端专用指南，仅限客户端模式）· [servidor-preview.md](../servidor-preview.zh-CN.md)（进入官方测试
 服务器）· [host-local.md](host-local.zh-CN.md) · [host-vps.md](host-vps.zh-CN.md)
 
 ---
@@ -12,9 +12,9 @@
 
 | 项目 | 版本 |
 | --- | --- |
-| Stardew Valley | 1.6.15（Steam 或 GOG） |
-| SMAPI | 4.1 或更高（推荐 4.1.10+） |
-| Pelican 4Ever | 0.2.0（与服务器相同的 *major.minor*） |
+| Stardew Valley | PC：1.6.15（Steam 或 GOG）· Android（仅限客户端）：**1.6.15.3** |
+| SMAPI | PC：4.1 或更高（推荐 `4.1.10+`）· Android（NRTnarathip，仅限客户端）：**SMAPI v4.3.2.1**（搭配 **SMAPI Launcher v1.1.7**） |
+| Pelican 4Ever | **0.5.4+**（当前系列 `0.5.6`，需与服务器同 *major.minor* 且 `>= MinCompatibleClientVersion`；见 [ADR-0012](../adr/0012-client-version-compatibility-and-branching.md)） |
 | 模组包 | 与服务器相同的模组包，且**版本完全相同** |
 
 游戏**始终通过 SMAPI** 启动，绝不要用普通可执行文件。
@@ -40,11 +40,12 @@
 
 ## 3. 安装
 
-1. 把 `Pelican4Ever` 文件夹（从 ZIP `Pelican4Ever 0.2.0.zip` 解压而来）复制到
+1. 把 `Pelican4Ever` 文件夹（从 `Pelican4Ever` 发布版 ZIP 解压而来）复制到
    `Mods/` 内部：
    - **Linux / Steam Deck：** `~/.steam/steam/steamapps/common/Stardew Valley/Mods/`
      （或 `~/.local/share/Steam/steamapps/common/Stardew Valley/Mods/`）
    - **Windows：** `C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley\Mods\`
+   - **Android（仅限客户端模式）：** `/sdcard/Android/data/abc.smapi.gameloader/files/Mods/`（具体步骤及 `SpaceCore` 调整见 [cliente-android.zh-CN.md](cliente-android.zh-CN.md)）
 2. 把模组包的其余部分也装到同一个 `Mods/` 文件夹（每个模组一个文件夹），使用
    服务器所用的精确版本。
 3. 确认存在 `.../Mods/Pelican4Ever/manifest.json`。

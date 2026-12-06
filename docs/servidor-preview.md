@@ -8,6 +8,7 @@ el día cambia solo a las 02:00 y la partida no se reinicia cuando tú te vas.
 > "abierto": si te falta un mod o la versión no coincide, el servidor te expulsa al entrar.
 
 Documentos relacionados: [despliegue/cliente.md](despliegue/cliente.md) (guía completa de cliente) ·
+[despliegue/cliente-android.md](despliegue/cliente-android.md) (guía Android, solo modo cliente) ·
 [despliegue/cliente.en.md](despliegue/cliente.en.md)
 
 ---
@@ -16,10 +17,10 @@ Documentos relacionados: [despliegue/cliente.md](despliegue/cliente.md) (guía c
 
 | Elemento | Versión |
 | --- | --- |
-| Stardew Valley | 1.6.15 |
-| SMAPI | 4.1 o superior |
-| Pelican 4Ever | 0.2.0 |
-| Modpack | **Versiones exactas** (tabla abajo) |
+| Stardew Valley | 1.6.15 (PC) · **1.6.15.3** (Android, solo cliente) |
+| SMAPI | PC: 4.1 o superior · Android (NRTnarathip, solo cliente): **SMAPI v4.3.2.1** con **SMAPI Launcher v1.1.7** |
+| Pelican 4Ever | **0.5.4+** (serie actual `0.5.6`, mínimo compatible en [ADR-0012](adr/0012-client-version-compatibility-and-branching.md)) |
+| Modpack | **Versiones exactas** (tabla abajo; en Android ver nota de `SpaceCore` en [despliegue/cliente-android.md](despliegue/cliente-android.md)) |
 | Aprobación de dispositivo | Sí, hay que emparejarse |
 
 ### Modpack exigido por el servidor
@@ -34,6 +35,9 @@ Documentos relacionados: [despliegue/cliente.md](despliegue/cliente.md) (guía c
 | Nature In The Valley Content | `Nature.NatureInValleyContent` | 1.3.4 |
 | SH's Wild Animals In The Valley | `SmolHooman.WildAnimalsInTheValley` | 1.2.1 |
 | Pelican 4Ever NITV Compat | `Pelican4Ever.NITVCompat` | 1.0.0 |
+
+Nature In The Valley es la versión publicada por su autor, sin modificar. Pelican 4Ever no necesita
+un build propio de NITV.
 
 Los mods que el servidor **no** tiene instalados no se exigen. Los que tengas de más no se
 comprueban. El listado completo está en la tabla de esta misma guía.
@@ -69,15 +73,14 @@ El servidor está protegido por lista blanca de dispositivos. En tu primer inten
 3. Como tu dispositivo no está autorizado, el servidor **registra la solicitud y te desconecta**
    mostrando tu **huella pública corta**: 12 hexadecimales, por ejemplo `a1b2c3d4e5f6`.
 
-### Paso 5 · Pide la aprobación
+### Paso 5 · Verifica tu dispositivo en `#pelican-gate`
 
-Envía por **mensaje privado (DM)** a **Dextrure** en el Discord:
+Pega en el canal **`#pelican-gate`** de Discord tu **huella corta** de 12 hexadecimales (no hace falta comando previo; tu `@usuario` de Discord queda vinculado automáticamente como alias):
 
-- tu nombre de jugador o alias,
-- tu **huella corta** de 12 hexadecimales.
+- Si la **aprobación automática** está activada y hay hueco libre en observación inicial (`15 min`, máx. `2` a la vez), Yuki te admite al momento y te concede acceso a los canales de granjero (`15m → 2h vigilancia [libera hueco] → 24h + 1 cambio de día`).
+- Si la aprobación automática está desactivada, Yuki avisará al propietario para que apruebe tu huella.
 
-La aprobación es **permanente**: se liga a tu clave de dispositivo, no a tu IP. Podrás entrar
-desde el router, con IP dinámica, sin volver a emparejarte.
+La aprobación se liga a tu clave de dispositivo, no a tu IP: podrás entrar aunque tu router cambie de IP.
 
 ### Paso 6 · Entra
 
@@ -110,6 +113,7 @@ Esta es una fase de pruebas: lo que reportes alimenta el backlog. Lo que convien
 | **Mercado vecinal** | Compra y venta de cosechas y productos artesanales, con cobro aunque el comprador estuviera desconectado |
 | **Chat** | `/g` global, `/l` por proximidad, `/w` susurros privados |
 | **Fauna de NITV** | Animales e insectos en las 16 residencias, en la plaza y en los puentes (requiere el pack de compatibilidad) |
+| **Insectario** | Cada personaje lleva su colección de Nature In The Valley y Wild Animals y reclama cada recompensa una vez, al cumplir sus requisitos con sus propias donaciones. |
 | **Mascotas** | Recogida y adopción de mascotas desde la pestaña **Animales** del cliente |
 
 ---
@@ -127,16 +131,12 @@ inicial. El log del servidor dice el motivo exacto (`player.rejected`):
 - `no usa SMAPI.` → estás arrancando el juego sin SMAPI.
 - `versión incompatible (…)` → tu versión del mod no coincide (se compara por *major.minor*).
 
-### «Servidor protegido por lista blanca…»
+### «Pairing required. Your fingerprint is: …»
 
-No hay ninguna invitación activa para tu IP. Pídesela en el Discord antes de intentarlo otra vez:
-si tu IP es compartida (casa, empresa, universidad), puede que haya invitaciones reservadas por
-otra huella.
-
-### «Todas las invitaciones para tu IP están reservadas…»
-
-Ya hay una solicitud pendiente con otra huella desde tu IP. Espera a que la aprueben o pídele al
-anfitrión una invitación nueva con tu alias.
+Tu dispositivo todavía no está en la lista blanca. Copia la huella de 12 caracteres que ves en
+pantalla y pégala en `#pelican-gate` en Discord dentro de los 15 minutos siguientes. Si el cupo inicial
+(`2/2` en observación de 15 min) está lleno, en cuanto un jugador pase a la fase de vigilancia de 2 horas
+quedará hueco libre.
 
 ### Me han cambiado la IP y ahora no entro
 

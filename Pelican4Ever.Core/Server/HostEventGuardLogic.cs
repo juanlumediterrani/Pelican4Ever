@@ -11,7 +11,8 @@ namespace Pelican4Ever.Core.Server
         ConfirmationDialog = 3,
         NamingMenu = 4,
         LetterViewerMenu = 5,
-        Other = 6
+        Other = 6,
+        ShippingMenu = 7
     }
 
     public enum HostEventGuardActionKind
@@ -22,7 +23,8 @@ namespace Pelican4Ever.Core.Server
         CancelConfirmationDialog = 3,
         ExitActiveMenu = 4,
         SkipCurrentEvent = 5,
-        ForceExitCurrentEvent = 6
+        ForceExitCurrentEvent = 6,
+        ConfirmShippingMenu = 7
     }
 
     public sealed record HostEventGuardDecision(HostEventGuardActionKind Action, int ResponseIndex = -1)
@@ -44,11 +46,15 @@ namespace Pelican4Ever.Core.Server
         public bool IsEventUp { get; init; }
         public bool IsEventSkippable { get; init; }
         public HostBlockingMenuKind ActiveMenuKind { get; init; }
+        public bool CanShippingMenuReceiveInput { get; init; }
         public bool IsDialogueQuestion { get; init; }
         public bool IsDialogueTransitioning { get; init; }
         public int DialogueSafetyTimer { get; init; }
         public IReadOnlyList<string> ResponseKeys { get; init; } = Array.Empty<string>();
         public string? LastQuestionKey { get; init; }
+        public bool IsExternalModDialogueOrLetter { get; init; }
+        public bool AgentHostEnabled { get; init; }
+        public int RenderLeaseVanillaEventTimeoutTicks { get; init; }
         public int StuckTicks { get; init; }
         public int DelayTicks { get; init; }
         public int HardEventTimeoutTicks { get; init; }
@@ -60,6 +66,10 @@ namespace Pelican4Ever.Core.Server
     /// </summary>
     public static class HostEventGuardLogic
     {
+        public const int DefaultRenderLeaseVanillaEventTimeoutTicks = 20 * 60;
+        public const string CorazonPelicanDialogueKey = "CorazonPelican.DialogoActivo";
+        public const string CorazonPelicanProrrogaMailPrefix = "CorazonPelican.Prorroga.";
+
         private static readonly string[] PreferredDeclineKeys =
         {
             "no",
@@ -85,7 +95,8 @@ namespace Pelican4Ever.Core.Server
                 || menuKind is HostBlockingMenuKind.DialogueBox
                     or HostBlockingMenuKind.ConfirmationDialog
                     or HostBlockingMenuKind.NamingMenu
-                    or HostBlockingMenuKind.LetterViewerMenu;
+                    or HostBlockingMenuKind.LetterViewerMenu
+                    or HostBlockingMenuKind.ShippingMenu;
         }
 
         public static int ChooseDialogueResponseIndex(string? lastQuestionKey, IReadOnlyList<string>? responseKeys)
@@ -111,27 +122,63 @@ namespace Pelican4Ever.Core.Server
             return responseKeys.Count - 1;
         }
 
+        public static bool IsExternalControlledMenu(bool hasExternalSpeakerControl, string? mailTitle)
+        {
+            if (hasExternalSpeakerControl)
+                return true;
+
+            return !string.IsNullOrEmpty(mailTitle)
+                && mailTitle.StartsWith(CorazonPelicanProrrogaMailPrefix, StringComparison.Ordinal);
+        }
+
         public static HostEventGuardDecision Decide(HostEventGuardInput input)
         {
-            if (input == null
-                || !input.IsMainPlayer
+            if (input == null)
+                return HostEventGuardDecision.DoNothing;
+
+            bool isShippingMenu = input.ActiveMenuKind == HostBlockingMenuKind.ShippingMenu;
+            if (!input.IsMainPlayer
                 || !input.IsWorldReady
                 || !input.IsUnattendedHost
                 || !input.AutoResolveEnabled
-                || input.IsRolloverBusy
+                || (input.IsRolloverBusy && !isShippingMenu)
                 || input.IsFestival
                 || input.IsRelayActive
-                || input.HasActiveRenderLease
+                || (input.IsExternalModDialogueOrLetter && (input.HasActiveRenderLease || (!input.HasCurrentEvent && !input.IsEventUp)))
                 || input.ActiveMenuKind == HostBlockingMenuKind.SaveGameMenu)
             {
                 return HostEventGuardDecision.DoNothing;
             }
 
+            bool isVanillaEvent = input.HasCurrentEvent || input.IsEventUp;
+            bool allowUnderAgentRenderLease = isVanillaEvent || isShippingMenu;
+            if (input.HasActiveRenderLease)
+            {
+                if (!input.AgentHostEnabled || !allowUnderAgentRenderLease)
+                    return HostEventGuardDecision.DoNothing;
+            }
+
             if (!IsBlockingState(input.HasCurrentEvent, input.IsEventUp, input.ActiveMenuKind))
                 return HostEventGuardDecision.DoNothing;
 
-            if (input.StuckTicks < Math.Max(0, input.DelayTicks))
+            int minDelayTicks = Math.Max(0, input.DelayTicks);
+            if (input.HasActiveRenderLease && input.AgentHostEnabled && allowUnderAgentRenderLease)
+            {
+                int leaseTimeout = input.RenderLeaseVanillaEventTimeoutTicks > 0
+                    ? input.RenderLeaseVanillaEventTimeoutTicks
+                    : DefaultRenderLeaseVanillaEventTimeoutTicks;
+                minDelayTicks = Math.Max(minDelayTicks, leaseTimeout);
+            }
+
+            if (input.StuckTicks < minDelayTicks)
                 return HostEventGuardDecision.DoNothing;
+
+            if (isShippingMenu)
+            {
+                return input.CanShippingMenuReceiveInput
+                    ? new HostEventGuardDecision(HostEventGuardActionKind.ConfirmShippingMenu)
+                    : HostEventGuardDecision.DoNothing;
+            }
 
             if (input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox)
             {
@@ -165,7 +212,7 @@ namespace Pelican4Ever.Core.Server
                 if (input.IsEventSkippable)
                     return new HostEventGuardDecision(HostEventGuardActionKind.SkipCurrentEvent);
 
-                if (input.StuckTicks >= Math.Max(input.DelayTicks, input.HardEventTimeoutTicks))
+                if (input.StuckTicks >= Math.Max(minDelayTicks, input.HardEventTimeoutTicks))
                     return new HostEventGuardDecision(HostEventGuardActionKind.ForceExitCurrentEvent);
             }
 

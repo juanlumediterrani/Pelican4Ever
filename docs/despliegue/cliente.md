@@ -1,9 +1,9 @@
 # Modo cliente: jugar en un servidor Pelican 4Ever
 
-Guía para instalar el mod en tu equipo (PC, Steam Deck, o el que uses) y entrar en un servidor
+Guía para instalar el mod en tu equipo (PC, Steam Deck o Android —solo modo cliente—) y entrar en un servidor
 Pelican 4Ever: el oficial de pruebas o uno que hostees tú.
 
-Documentos relacionados: [servidor-preview.md](../servidor-preview.md) (entrar en el servidor oficial
+Documentos relacionados: [cliente-android.md](cliente-android.md) (guía específica para Android, solo modo cliente) · [servidor-preview.md](../servidor-preview.md) (entrar en el servidor oficial
 de pruebas) · [host-local.md](host-local.md) · [host-vps.md](host-vps.md)
 
 ---
@@ -12,9 +12,9 @@ de pruebas) · [host-local.md](host-local.md) · [host-vps.md](host-vps.md)
 
 | Elemento | Versión |
 | --- | --- |
-| Stardew Valley | 1.6.15 (Steam o GOG) |
-| SMAPI | 4.1 o superior (4.1.10+ recomendado) |
-| Pelican 4Ever | 0.2.0 (misma *major.minor* que el servidor) |
+| Stardew Valley | 1.6.15 en PC (Steam o GOG) · **1.6.15.3** en Android (solo cliente) |
+| SMAPI | PC: 4.1 o superior (`4.1.10+` recomendado) · Android (NRTnarathip, solo cliente): **SMAPI v4.3.2.1** con **SMAPI Launcher v1.1.7** |
+| Pelican 4Ever | **0.5.4+** (serie actual `0.5.6`, misma *major.minor* y `>= MinCompatibleClientVersion`; ver [ADR-0012](../adr/0012-client-version-compatibility-and-branching.md)) |
 | Modpack | El mismo modpack y **las mismas versiones** que tenga el servidor |
 
 El juego se arranca **siempre por SMAPI**, nunca por el ejecutable normal.
@@ -40,11 +40,12 @@ expulsa al cliente durante el handshake y no hay forma de entrar.
 
 ## 3. Instalación
 
-1. Copia la carpeta `Pelican4Ever` (descomprimida del ZIP `Pelican4Ever 0.2.0.zip`) dentro de
+1. Copia la carpeta `Pelican4Ever` (descomprimida del ZIP de release `Pelican4Ever`) dentro de
    `Mods/`:
    - **Linux / Steam Deck:** `~/.steam/steam/steamapps/common/Stardew Valley/Mods/`
      (o `~/.local/share/Steam/steamapps/common/Stardew Valley/Mods/`)
    - **Windows:** `C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley\Mods\`
+   - **Android (solo modo cliente):** `/sdcard/Android/data/abc.smapi.gameloader/files/Mods/` (ver pasos específicos y ajuste de `SpaceCore` en [cliente-android.md](cliente-android.md))
 2. Instala el resto del modpack en la misma carpeta `Mods/` (una carpeta por mod), con las
    versiones exactas que use el servidor.
 3. Comprueba que queda `.../Mods/Pelican4Ever/manifest.json`.
@@ -79,16 +80,14 @@ debe ser legible por otros usuarios).
 La primera vez, el servidor comprueba tu **huella digital** (SHA-256 de tu clave pública). Como no
 estás autorizado todavía, te desconecta limpiamente y te muestra algo como:
 
-> Dispositivo registrado para aprobación. Huella: a1b2c3d4e5f6. Solicita al propietario que apruebe
-> tu acceso en Discord.
+> `Pairing required. Your fingerprint is: a1b2c3d4e5f6 — Paste it in Discord (#pelican-gate) to verify your device.`
 
-Alternativas que verás según el estado de la lista blanca:
+Alternativas según el resultado:
 
 | Mensaje | Qué significa | Qué hacer |
 | --- | --- | --- |
-| `Dispositivo registrado para aprobación. Huella: …` | Tu solicitud está pendiente | Envía la huella al anfitrión y espera a que la apruebe |
-| `Servidor protegido por lista blanca. Solicita una invitación al propietario en Discord.` | No hay ninguna invitación para tu IP | Pide al anfitrión que cree una invitación para tu IP |
-| `Todas las invitaciones para tu IP están reservadas por otras solicitudes pendientes.` | Hay invitaciones para tu IP, pero ya están reservadas por otra huella | Pide una invitación nueva para tu alias o que apruebe la pendiente |
+| `Pairing required. Your fingerprint is: …` | Tu dispositivo completó el saludo ECDSA y espera verificación | Pega esos 12 caracteres en `#pelican-gate` en Discord (tu `@usuario` de Discord quedará vinculado como alias) |
+| `Access permanently denied (blacklisted).` | El dispositivo o cuenta están en lista negra | Solo el propietario del servidor puede retirarla |
 
 **La huella no depende de tu IP**: si te cambian la IP o reinicias el router, sigues entrando con
 la misma aprobación.

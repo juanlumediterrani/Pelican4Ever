@@ -63,13 +63,37 @@ namespace Pelican4Ever.Core.World
             };
         }
 
-        /// <summary>Indica si el jugador puede modificar la residencia: es residente (propietario o inquilino) o el dueño permite editar a los visitantes.</summary>
+        /// <summary>
+        /// Indica si el jugador puede modificar la residencia: es residente (propietario o inquilino)
+        /// o puede entrar y el dueño permite editar a los visitantes.
+        /// </summary>
         public static bool CanEdit(DoorAssignment? assignment, long playerId)
         {
             return assignment == null
                 || assignment.OwnerId == 0
                 || assignment.IsResident(playerId)
-                || assignment.VisitorsCanEdit;
+                || (assignment.VisitorsCanEdit && CanEnter(assignment, playerId));
+        }
+
+        /// <summary>
+        /// Indica si el jugador puede modificar la residencia usando el <see cref="DoorAssignment"/> sincronizado o,
+        /// si este aún no está disponible, aplicando modo cerrado por defecto sobre los metadatos replicados de la ubicación.
+        /// </summary>
+        public static bool CanEdit(
+            DoorAssignment? assignment,
+            long playerId,
+            long? replicatedOwnerId,
+            long? replicatedTenantId)
+        {
+            if (assignment != null)
+                return CanEdit(assignment, playerId);
+
+            if (!replicatedOwnerId.HasValue || replicatedOwnerId.Value == 0)
+                return true;
+
+            return playerId != 0
+                && (replicatedOwnerId.Value == playerId
+                    || (replicatedTenantId.HasValue && replicatedTenantId.Value == playerId));
         }
 
         /// <summary>Indica si el jugador puede recoger forraje u objetos aparecidos en el suelo de la residencia.</summary>

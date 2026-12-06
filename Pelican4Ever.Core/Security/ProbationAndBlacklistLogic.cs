@@ -15,19 +15,8 @@ namespace Pelican4Ever.Core.Security
         public string Alias { get; set; } = string.Empty;
         public string LastKnownIp { get; set; } = string.Empty;
         public string Reason { get; set; } = string.Empty;
-        public string BlacklistedBy { get; set; } = "putre";
+        public string BlacklistedBy { get; set; } = "yuki";
         public DateTimeOffset BlacklistedAtUtc { get; set; } = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>Ticket temporal abierto por Putre para que un candidato de Discord entregue su huella ECDSA.</summary>
-    public sealed class PutreAdmissionTicket
-    {
-        public string DiscordUserId { get; set; } = string.Empty;
-        public string Alias { get; set; } = string.Empty;
-        public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
-        public DateTimeOffset ExpiresAtUtc { get; set; } = DateTimeOffset.UtcNow.Add(ProbationAndBlacklistLogic.DefaultTicketTtl);
-
-        public bool IsExpired(DateTimeOffset nowUtc) => nowUtc > ExpiresAtUtc;
     }
 
     /// <summary>Intento reciente de conexión no autorizada con firma ECDSA válida (en memoria, sin IP pública en Discord).</summary>
@@ -56,17 +45,18 @@ namespace Pelican4Ever.Core.Security
     }
 
     /// <summary>
-    /// Reglas puras para admisión de Putre con límite de 2 invitados en observación simultáneos y lista negra irrevocable por Putre.
+    /// Reglas puras para admisión autónoma por #pelican-gate con límite de 2 invitados simultáneos en observación inicial (15m)
+    /// —que liberan hueco al pasar a vigilancia (2h)— y lista negra irrevocable salvo por el propietario.
     /// </summary>
     public static class ProbationAndBlacklistLogic
     {
-        public const int MaxConcurrentPutreSlots = 2;
+        public const int MaxConcurrentAdmissionSlots = 2;
+        public const int MaxConcurrentPutreSlots = MaxConcurrentAdmissionSlots;
         public const int MaxRecentUnpairedObservations = 32;
-        public static readonly TimeSpan DefaultTicketTtl = TimeSpan.FromMinutes(30);
         public static readonly TimeSpan UnpairedObservationTtl = TimeSpan.FromMinutes(15);
 
         private static readonly Regex DiscordIdPattern = new(@"^\d{15,22}$", RegexOptions.Compiled);
-        private static readonly Regex AliasPattern = new(@"^[A-Za-z0-9_.-]{2,24}$", RegexOptions.Compiled);
+        private static readonly Regex AliasPattern = new(@"^[A-Za-z0-9_.-]{2,32}$", RegexOptions.Compiled);
         private static readonly Regex HexPrefixPattern = new(@"^[0-9a-fA-F]{8,64}$", RegexOptions.Compiled);
 
         public static bool IsValidDiscordId(string? value) =>
@@ -78,13 +68,10 @@ namespace Pelican4Ever.Core.Security
         public static bool IsValidFingerprintPrefix(string? value) =>
             !string.IsNullOrWhiteSpace(value) && HexPrefixPattern.IsMatch(value.Trim());
 
-        public static int PurgeExpiredTickets(ServerWorldState state, DateTimeOffset nowUtc)
-        {
-            if (state?.PutreTickets == null || state.PutreTickets.Count == 0)
-                return 0;
-
-            return state.PutreTickets.RemoveAll(t => t == null || t.IsExpired(nowUtc));
-        }
+        public static bool IsAutonomousGateInvite(string? invitedBy) =>
+            !string.IsNullOrWhiteSpace(invitedBy) &&
+            (string.Equals(invitedBy.Trim(), "yuki", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(invitedBy.Trim(), "putre", StringComparison.OrdinalIgnoreCase));
 
         public static bool IsBlacklisted(
             ServerWorldState state,
@@ -146,129 +133,29 @@ namespace Pelican4Ever.Core.Security
         }
 
         /// <summary>
-        /// Cuenta los huecos ocupados por Putre (tickets vigentes + dispositivos activos en observación).
-        /// Los dispositivos graduados o en lista negra ya no consumen hueco.
+        /// Cuenta los huecos de admisión ocupados por invitados autónomos en observación inicial (15m).
+        /// Quienes avanzan a vigilancia (2h), se gradúan o entran en lista negra liberan su hueco.
         /// </summary>
-        public static int CountPutreActiveSlots(ServerWorldState state, DateTimeOffset nowUtc)
+        public static int CountActiveAdmissionSlots(ServerWorldState state)
         {
-            if (state == null)
+            if (state?.AuthorizedDevices == null)
                 return 0;
 
-            PurgeExpiredTickets(state, nowUtc);
-            int tickets = state.PutreTickets?.Count(t => t != null && !t.IsExpired(nowUtc)) ?? 0;
-            int observing = state.AuthorizedDevices?.Values.Count(d =>
+            return state.AuthorizedDevices.Values.Count(d =>
                 d != null &&
-                string.Equals(d.InvitedBy, "putre", StringComparison.OrdinalIgnoreCase) &&
+                IsAutonomousGateInvite(d.InvitedBy) &&
                 d.Status == DeviceStatus.Active &&
-                d.ProbationStage == ProbationStage.Observing) ?? 0;
-
-            return tickets + observing;
+                d.ProbationStage == ProbationStage.Observing);
         }
 
-        public static bool OpenTicket(
+        /// <summary>Alias de compatibilidad para <see cref="CountActiveAdmissionSlots"/>.</summary>
+        public static int CountPutreActiveSlots(ServerWorldState state, DateTimeOffset _ = default) =>
+            CountActiveAdmissionSlots(state);
+
+        public static bool AdmitObservedDevice(
             ServerWorldState state,
             string discordUserId,
             string alias,
-            DateTimeOffset nowUtc,
-            out PutreAdmissionTicket? ticket,
-            out string message)
-        {
-            ticket = null;
-            if (state == null)
-                throw new ArgumentNullException(nameof(state));
-
-            string cleanDiscord = (discordUserId ?? string.Empty).Trim();
-            string cleanAlias = (alias ?? string.Empty).Trim();
-
-            if (!IsValidDiscordId(cleanDiscord))
-            {
-                message = "El identificador de Discord no es válido.";
-                return false;
-            }
-
-            if (!IsValidAlias(cleanAlias))
-            {
-                message = "El alias debe tener entre 2 y 24 caracteres [A-Za-z0-9_.-].";
-                return false;
-            }
-
-            if (IsBlacklisted(state, null, cleanDiscord, out BlacklistEntry? bl))
-            {
-                message = $"Usuario de Discord en lista negra ({bl?.Reason ?? "sin motivo"}). Solo el propietario puede retirarla.";
-                return false;
-            }
-
-            state.PutreTickets ??= new List<PutreAdmissionTicket>();
-            PurgeExpiredTickets(state, nowUtc);
-
-            // Si ya tiene un dispositivo activo invitado por Putre
-            AuthorizedDevice? existingDev = state.AuthorizedDevices?.Values.FirstOrDefault(d =>
-                d != null &&
-                d.Status == DeviceStatus.Active &&
-                string.Equals(d.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
-            if (existingDev != null)
-            {
-                message = $"Este usuario de Discord ya tiene el dispositivo '{existingDev.Alias}' autorizado.";
-                return false;
-            }
-
-            PutreAdmissionTicket? existingTicket = state.PutreTickets.FirstOrDefault(t =>
-                t != null && string.Equals(t.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
-            if (existingTicket != null)
-            {
-                existingTicket.Alias = cleanAlias;
-                existingTicket.ExpiresAtUtc = nowUtc.Add(DefaultTicketTtl);
-                ticket = existingTicket;
-                message = $"Ticket actualizado para '{cleanAlias}' (caduca en {(int)DefaultTicketTtl.TotalMinutes} min).";
-                return true;
-            }
-
-            int used = CountPutreActiveSlots(state, nowUtc);
-            if (used >= MaxConcurrentPutreSlots)
-            {
-                message = $"Cupo lleno: Putre ya gestiona {used}/{MaxConcurrentPutreSlots} invitados simultáneos en admisión u observación.";
-                return false;
-            }
-
-            ticket = new PutreAdmissionTicket
-            {
-                DiscordUserId = cleanDiscord,
-                Alias = cleanAlias,
-                CreatedAtUtc = nowUtc,
-                ExpiresAtUtc = nowUtc.Add(DefaultTicketTtl)
-            };
-            state.PutreTickets.Add(ticket);
-            message = $"Ticket abierto para '{cleanAlias}' ({used + 1}/{MaxConcurrentPutreSlots} huecos ocupados).";
-            return true;
-        }
-
-        public static bool CancelTicket(ServerWorldState state, string target, out string message)
-        {
-            if (state?.PutreTickets == null || string.IsNullOrWhiteSpace(target))
-            {
-                message = "No hay ticket pendiente para cancelar.";
-                return false;
-            }
-
-            string clean = target.Trim();
-            int removed = state.PutreTickets.RemoveAll(t =>
-                t != null && (
-                    string.Equals(t.DiscordUserId, clean, StringComparison.Ordinal) ||
-                    string.Equals(t.Alias, clean, StringComparison.OrdinalIgnoreCase)));
-
-            if (removed == 0)
-            {
-                message = $"No se encontró ningún ticket abierto para '{clean}'.";
-                return false;
-            }
-
-            message = $"Ticket cancelado para '{clean}'. Hueco liberado.";
-            return true;
-        }
-
-        public static bool ApproveTicketDevice(
-            ServerWorldState state,
-            string discordUserId,
             string fingerprintPrefix,
             IReadOnlyCollection<UnpairedHandshakeObservation> observations,
             DateTimeOffset nowUtc,
@@ -280,11 +167,18 @@ namespace Pelican4Ever.Core.Security
                 throw new ArgumentNullException(nameof(state));
 
             string cleanDiscord = (discordUserId ?? string.Empty).Trim();
+            string cleanAlias = (alias ?? string.Empty).Trim();
             string cleanFp = (fingerprintPrefix ?? string.Empty).Trim().ToLowerInvariant();
 
             if (!IsValidDiscordId(cleanDiscord))
             {
                 message = "El identificador de Discord no es válido.";
+                return false;
+            }
+
+            if (!IsValidAlias(cleanAlias))
+            {
+                message = "El alias debe tener entre 2 y 32 caracteres [A-Za-z0-9_.-].";
                 return false;
             }
 
@@ -296,18 +190,17 @@ namespace Pelican4Ever.Core.Security
 
             if (IsBlacklisted(state, null, cleanDiscord, out BlacklistEntry? blDiscord))
             {
-                message = $"Usuario de Discord en lista negra ({blDiscord?.Reason ?? "sin motivo"}).";
+                message = $"Usuario de Discord en lista negra ({blDiscord?.Reason ?? "sin motivo"}). Solo el propietario puede retirarla.";
                 return false;
             }
 
-            state.PutreTickets ??= new List<PutreAdmissionTicket>();
-            PurgeExpiredTickets(state, nowUtc);
-
-            PutreAdmissionTicket? ticket = state.PutreTickets.FirstOrDefault(t =>
-                t != null && string.Equals(t.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
-            if (ticket == null)
+            AuthorizedDevice? existingForDiscord = state.AuthorizedDevices?.Values.FirstOrDefault(d =>
+                d != null &&
+                d.Status == DeviceStatus.Active &&
+                string.Equals(d.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
+            if (existingForDiscord != null)
             {
-                message = "No existe un ticket abierto para ese usuario de Discord (o ha caducado).";
+                message = $"Este usuario de Discord ya tiene el dispositivo '{existingForDiscord.Alias}' autorizado.";
                 return false;
             }
 
@@ -336,7 +229,6 @@ namespace Pelican4Ever.Core.Security
             UnpairedHandshakeObservation match = matches[0];
             if (IsBlacklisted(state, match.Fingerprint, cleanDiscord, out BlacklistEntry? blFp))
             {
-                state.PutreTickets.RemoveAll(t => t != null && string.Equals(t.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
                 message = $"Dispositivo en lista negra ({blFp?.Reason ?? "sin motivo"}). Solo el propietario puede retirarla.";
                 return false;
             }
@@ -346,36 +238,88 @@ namespace Pelican4Ever.Core.Security
                 existing != null &&
                 existing.Status == DeviceStatus.Active)
             {
-                state.PutreTickets.RemoveAll(t => t != null && string.Equals(t.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
                 message = $"El dispositivo '{existing.Alias}' ya estaba autorizado.";
                 return false;
             }
 
-            // El ticket ya ocupaba 1 slot; al consumirlo y aprobar en Observing, el total de slots no debe exceder MaxConcurrentPutreSlots
-            int slotsExcludingThisTicket = CountPutreActiveSlots(state, nowUtc) - 1;
-            if (slotsExcludingThisTicket >= MaxConcurrentPutreSlots)
+            int usedSlots = CountActiveAdmissionSlots(state);
+            if (usedSlots >= MaxConcurrentAdmissionSlots)
             {
-                message = $"Cupo lleno ({MaxConcurrentPutreSlots}/{MaxConcurrentPutreSlots} en observación).";
+                message = $"Cupo lleno ({usedSlots}/{MaxConcurrentAdmissionSlots} invitados en observación inicial de 15m).";
                 return false;
             }
 
             device = ServerDeviceRegistry.RegisterOrUpdateDevice(
                 state,
                 match.PublicKeyBase64,
-                ticket.Alias,
+                cleanAlias,
                 boundPlayerId: 0,
                 ip: match.RemoteIp,
-                nowUtc: nowUtc);
+                nowUtc: nowUtc,
+                discordUserId: cleanDiscord);
 
-            device.InvitedBy = "putre";
+            device.InvitedBy = "yuki";
             device.DiscordUserId = cleanDiscord;
             device.ProbationStage = ProbationStage.Observing;
             device.GraduatedAtUtc = null;
 
-            state.PutreTickets.RemoveAll(t => t != null && string.Equals(t.DiscordUserId, cleanDiscord, StringComparison.Ordinal));
-            state.PendingEnrollments?.Remove(match.Fingerprint);
+            message = $"Dispositivo '{device.Alias}' ({device.Fingerprint[..12]}...) admitido en observación inicial (15m) ({usedSlots + 1}/{MaxConcurrentAdmissionSlots} huecos).";
+            return true;
+        }
 
-            message = $"Dispositivo '{device.Alias}' ({device.Fingerprint[..12]}...) aprobado en observación por Putre.";
+        public static bool AdvanceToWatching(
+            ServerWorldState state,
+            string target,
+            DateTimeOffset nowUtc,
+            out AuthorizedDevice? device,
+            out string message)
+        {
+            device = null;
+            if (state == null || string.IsNullOrWhiteSpace(target))
+            {
+                message = "Debes indicar huella, alias o Discord ID.";
+                return false;
+            }
+
+            device = FindAuthorizedDevice(state, target.Trim());
+            if (device == null)
+            {
+                message = $"No se encontró ningún dispositivo activo para '{target}'.";
+                return false;
+            }
+
+            if (device.Status == DeviceStatus.Blacklisted || device.ProbationStage == ProbationStage.Blacklisted)
+            {
+                message = $"El dispositivo '{device.Alias}' está en lista negra y no puede pasar a vigilancia.";
+                return false;
+            }
+
+            if (device.Status != DeviceStatus.Active)
+            {
+                message = $"El dispositivo '{device.Alias}' no está activo (estado: {device.Status}).";
+                return false;
+            }
+
+            if (device.ProbationStage == ProbationStage.Graduated)
+            {
+                message = $"El dispositivo '{device.Alias}' ya está graduado.";
+                return false;
+            }
+
+            if (device.ProbationStage == ProbationStage.Watching)
+            {
+                message = $"El dispositivo '{device.Alias}' ya se encontraba en fase de vigilancia (2h); hueco de admisión libre.";
+                return true;
+            }
+
+            if (device.ProbationStage != ProbationStage.Observing)
+            {
+                message = $"El dispositivo '{device.Alias}' no está en observación inicial (etapa: {device.ProbationStage}).";
+                return false;
+            }
+
+            device.ProbationStage = ProbationStage.Watching;
+            message = $"Dispositivo '{device.Alias}' ({device.Fingerprint[..Math.Min(12, device.Fingerprint.Length)]}...) pasó a vigilancia de 2h; hueco de admisión liberado.";
             return true;
         }
 
@@ -400,7 +344,7 @@ namespace Pelican4Ever.Core.Security
                 return false;
             }
 
-            if (device.Status == DeviceStatus.Blacklisted)
+            if (device.Status == DeviceStatus.Blacklisted || device.ProbationStage == ProbationStage.Blacklisted)
             {
                 message = $"El dispositivo '{device.Alias}' está en lista negra y no puede graduarse.";
                 return false;
@@ -408,7 +352,7 @@ namespace Pelican4Ever.Core.Security
 
             device.ProbationStage = ProbationStage.Graduated;
             device.GraduatedAtUtc = nowUtc;
-            message = $"Dispositivo '{device.Alias}' graduado; supera la observación y libera su hueco.";
+            message = $"Dispositivo '{device.Alias}' graduado; supera la observación y vigilancia.";
             return true;
         }
 
@@ -432,18 +376,14 @@ namespace Pelican4Ever.Core.Security
 
             string clean = target.Trim();
             string cleanReason = string.IsNullOrWhiteSpace(reason) ? "Uso indebido detectado" : reason.Trim();
-            string cleanActor = string.IsNullOrWhiteSpace(blacklistedBy) ? "putre" : blacklistedBy.Trim();
+            string cleanActor = string.IsNullOrWhiteSpace(blacklistedBy) ? "yuki" : blacklistedBy.Trim();
 
             state.Blacklist ??= new List<BlacklistEntry>();
             AuthorizedDevice? device = FindAuthorizedDevice(state, clean);
-            PutreAdmissionTicket? ticket = state.PutreTickets?.FirstOrDefault(t =>
-                t != null && (
-                    string.Equals(t.DiscordUserId, clean, StringComparison.Ordinal) ||
-                    string.Equals(t.Alias, clean, StringComparison.OrdinalIgnoreCase)));
 
             string fp = device?.Fingerprint ?? string.Empty;
-            string discordId = device?.DiscordUserId ?? ticket?.DiscordUserId ?? (IsValidDiscordId(clean) ? clean : string.Empty);
-            string alias = device?.Alias ?? ticket?.Alias ?? clean;
+            string discordId = device?.DiscordUserId ?? (IsValidDiscordId(clean) ? clean : string.Empty);
+            string alias = device?.Alias ?? clean;
             string ip = device?.LastSeenIp ?? string.Empty;
 
             if (string.IsNullOrEmpty(fp) && DeviceSignatureVerifier.IsValidFingerprint(clean))
@@ -451,7 +391,7 @@ namespace Pelican4Ever.Core.Security
                 fp = clean.ToLowerInvariant();
             }
 
-            if (device == null && ticket == null && string.IsNullOrEmpty(fp) && string.IsNullOrEmpty(discordId))
+            if (device == null && string.IsNullOrEmpty(fp) && string.IsNullOrEmpty(discordId))
             {
                 message = $"No se encontró ningún invitado, dispositivo ni ID válido para '{clean}'.";
                 return false;
@@ -480,14 +420,6 @@ namespace Pelican4Ever.Core.Security
             {
                 state.AuthorizedClients.Remove(fp);
             }
-
-            state.PutreTickets?.RemoveAll(t =>
-                t != null && (
-                    (!string.IsNullOrEmpty(discordId) && string.Equals(t.DiscordUserId, discordId, StringComparison.Ordinal)) ||
-                    string.Equals(t.Alias, alias, StringComparison.OrdinalIgnoreCase)));
-
-            if (!string.IsNullOrEmpty(fp))
-                state.PendingEnrollments?.Remove(fp);
 
             BlacklistEntry? existing = state.Blacklist.FirstOrDefault(b =>
                 b != null && (

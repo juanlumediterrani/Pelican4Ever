@@ -448,7 +448,7 @@ Voyager、Putre 或某个诊断流程）。每位申请者最多持有一个：�
 
 ### `GET /api/v1/host/health`
 
-直接从 HTTP 线程读取原子健康快照（`HostHealthDto`），**不经过 `MainThreadActionQueue`**，即使游戏主线程卡死或服务器处于未加载存档的 `Lockdown` 状态也能立即响应（ADR-0010）。
+直接从 HTTP 线程读取原子健康快照（`HostHealthDto`），**不经过 `MainThreadActionQueue`**，即使游戏主线程卡死或服务器处于未加载存档的 `Lockdown` 状态也能立即响应（ADR-0013）。
 
 **响应 `200 OK`（`HostHealthDto`）：**
 ```json
@@ -471,10 +471,6 @@ Voyager、Putre 或某个诊断流程）。每位申请者最多持有一个：�
   "UptimeSeconds": 3612.5
 }
 ```
-
-### `GET /api/v1/host/concurrency`
-
-返回扩展并发的有效配置、各地图人数上限与占用情况，以及最近一个 10 秒遥测窗口（`HostConcurrencyStatusDto`：按消息类型和接收方统计的载荷与来源区分、传输层流量、tick 耗时中位数/p95/最大值、帧间隔、采集自身开销、网络根遍历与序列化、CPU、内存和进入游戏耗时）。可选 `?instrumentation=on|off|reset` 用于在实验环境中开关或重置采集。
 
 ---
 

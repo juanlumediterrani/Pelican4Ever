@@ -51,10 +51,12 @@ namespace Pelican4Ever.Core.Config
 
         /// <summary>
         /// Determina si al pulsar una ranura de partida guardada debe mostrarse el aviso para desactivar Pelican 4Ever.
+        /// <paramref name="acknowledgeLocalSaveLoad"/> (configuración del dueño) suprime el aviso sin desactivar el mod.
         /// </summary>
-        public static SaveLoadPromptDecision DecideOnSaveLoad(bool isModEnabled, string? autoHostSaveName, bool isFarmhandSlot)
+        public static SaveLoadPromptDecision DecideOnSaveLoad(bool isModEnabled, string? autoHostSaveName,
+            bool isFarmhandSlot, bool acknowledgeLocalSaveLoad = false)
         {
-            if (!isModEnabled || !string.IsNullOrEmpty(autoHostSaveName) || isFarmhandSlot)
+            if (!isModEnabled || !string.IsNullOrEmpty(autoHostSaveName) || isFarmhandSlot || acknowledgeLocalSaveLoad)
                 return SaveLoadPromptDecision.ProceedNormally;
 
             return SaveLoadPromptDecision.PromptToDisableBeforeLoad;

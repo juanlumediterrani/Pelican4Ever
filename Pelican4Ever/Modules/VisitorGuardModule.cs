@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 using Pelican4Ever.Core.Admin;
 using Pelican4Ever.Core.World;
 using Pelican4Ever.Framework;
+using Pelican4Ever.Models;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Objects;
@@ -58,20 +59,24 @@ namespace Pelican4Ever.Modules
             if (context == null || location == null || Game1.player == null)
                 return false;
 
-            if (ClientSecurityModule.IsLocalClientAwaitingPairing)
-                return true;
-
             if (!Context.IsMainPlayer && context.Config.ProtectPublicHubs && VisitorPermissionLogic.IsProtectedPublicHub(location.NameOrUniqueName))
                 return true;
 
+            GameLocation? rootLocation = location.GetRootLocation();
             string? slotId = VisitorPermissionLogic.ResidenceSlotOf(location.NameOrUniqueName)
-                ?? VisitorPermissionLogic.ResidenceSlotOf(location.GetRootLocation()?.NameOrUniqueName);
+                ?? VisitorPermissionLogic.ResidenceSlotOf(rootLocation?.NameOrUniqueName);
             if (slotId == null)
                 return false;
 
             DoorAssignment? assignment = context.WorldState.Doors.Values
                 .FirstOrDefault(d => string.Equals(d.FarmSlotId, slotId, StringComparison.OrdinalIgnoreCase));
-            return !VisitorPermissionLogic.CanEdit(assignment, Game1.player.UniqueMultiplayerID);
+            long? replicatedOwnerId = location.GetFarmOwnerId() ?? rootLocation?.GetFarmOwnerId();
+            long? replicatedTenantId = location.GetFarmTenantId() ?? rootLocation?.GetFarmTenantId();
+            return !VisitorPermissionLogic.CanEdit(
+                assignment,
+                Game1.player.UniqueMultiplayerID,
+                replicatedOwnerId,
+                replicatedTenantId);
         }
 
         private static int lastAlertSentTick = -1000;
@@ -154,7 +159,7 @@ namespace Pelican4Ever.Modules
 
         public static bool Prefix_TryToPlaceItem(GameLocation location, ref bool __result)
         {
-            if (!IsRestricted(location))
+            if (!IsRestricted(location ?? Game1.currentLocation))
                 return true;
             __result = false;
             return Deny();
@@ -162,7 +167,7 @@ namespace Pelican4Ever.Modules
 
         public static bool Prefix_TerrainUseAction(TerrainFeature __instance, ref bool __result)
         {
-            if (!IsRestricted(__instance.Location))
+            if (!IsRestricted(__instance.Location ?? Game1.currentLocation))
                 return true;
             __result = false;
             return Deny();
@@ -204,7 +209,7 @@ namespace Pelican4Ever.Modules
             // Solo cofres y máquinas grandes aquí; el forraje y objetos aparecidos en suelo se bloquean en Prefix_LocationCheckAction.
             if (!(__instance is Chest) && !__instance.bigCraftable.Value)
                 return true;
-            if (!IsRestricted(__instance.Location))
+            if (!IsRestricted(__instance.Location ?? who.currentLocation ?? Game1.currentLocation))
                 return true;
             __result = false;
             return Deny();
@@ -212,7 +217,7 @@ namespace Pelican4Ever.Modules
 
         public static bool Prefix_DropIn(SObject __instance, bool probe, Farmer who, ref bool __result)
         {
-            if (who == null || !who.IsLocalPlayer || !__instance.bigCraftable.Value || !IsRestricted(__instance.Location))
+            if (who == null || !who.IsLocalPlayer || !__instance.bigCraftable.Value || !IsRestricted(__instance.Location ?? who.currentLocation ?? Game1.currentLocation))
                 return true;
             __result = false;
             if (!probe)

@@ -23,17 +23,8 @@ namespace Pelican4Ever.Core.Security
         /// <summary>Dispositivos autorizados indexados por su huella digital pública (Schema v2).</summary>
         public Dictionary<string, AuthorizedDevice> AuthorizedDevices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Solicitudes de alta pendientes de aprobación por el propietario (Schema v2).</summary>
-        public Dictionary<string, DeviceEnrollmentRequest> PendingEnrollments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>Clientes autorizados heredados (Schema v1, conservados para migración).</summary>
+        /// <summary>Clientes autorizados heredados (Schema v1, conservados para migración pasiva).</summary>
         public Dictionary<string, AuthorizedClient> AuthorizedClients { get; set; } = new(StringComparer.Ordinal);
-
-        /// <summary>Invitaciones de emparejamiento activas pendientes de aprobación.</summary>
-        public List<PairingInvite> PairingInvites { get; set; } = new();
-
-        /// <summary>Tickets de admisión temporal abiertos por Putre.</summary>
-        public List<PutreAdmissionTicket> PutreTickets { get; set; } = new();
 
         /// <summary>Lista negra persistente.</summary>
         public List<BlacklistEntry> Blacklist { get; set; } = new();
@@ -62,20 +53,14 @@ namespace Pelican4Ever.Core.Security
             }
 
             state.AuthorizedDevices ??= new Dictionary<string, AuthorizedDevice>(StringComparer.OrdinalIgnoreCase);
-            state.PendingEnrollments ??= new Dictionary<string, DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
             state.AuthorizedClients ??= new Dictionary<string, AuthorizedClient>(StringComparer.Ordinal);
-            state.PairingInvites ??= new List<PairingInvite>();
-            state.PutreTickets ??= new List<PutreAdmissionTicket>();
             state.Blacklist ??= new List<BlacklistEntry>();
 
             var sidecar = new PairingSidecarFile
             {
                 SchemaVersion = PairingSidecarFile.CurrentSchemaVersion,
                 AuthorizedDevices = new Dictionary<string, AuthorizedDevice>(state.AuthorizedDevices, StringComparer.OrdinalIgnoreCase),
-                PendingEnrollments = new Dictionary<string, DeviceEnrollmentRequest>(state.PendingEnrollments, StringComparer.OrdinalIgnoreCase),
                 AuthorizedClients = new Dictionary<string, AuthorizedClient>(state.AuthorizedClients, StringComparer.Ordinal),
-                PairingInvites = new List<PairingInvite>(state.PairingInvites),
-                PutreTickets = new List<PutreAdmissionTicket>(state.PutreTickets),
                 Blacklist = new List<BlacklistEntry>(state.Blacklist)
             };
 
@@ -156,19 +141,6 @@ namespace Pelican4Ever.Core.Security
                     }
                 }
 
-                state.PendingEnrollments ??= new Dictionary<string, DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
-                if (sidecar.PendingEnrollments != null)
-                {
-                    DateTimeOffset now = DateTimeOffset.UtcNow;
-                    foreach (var (fp, enroll) in sidecar.PendingEnrollments)
-                    {
-                        if (!string.IsNullOrWhiteSpace(fp) && enroll != null && !enroll.IsExpired(now))
-                        {
-                            state.PendingEnrollments[fp.Trim()] = enroll;
-                        }
-                    }
-                }
-
                 state.AuthorizedClients ??= new Dictionary<string, AuthorizedClient>(StringComparer.Ordinal);
                 if (sidecar.AuthorizedClients != null)
                 {
@@ -177,41 +149,6 @@ namespace Pelican4Ever.Core.Security
                         if (!string.IsNullOrWhiteSpace(token) && client != null)
                         {
                             state.AuthorizedClients[token.Trim()] = client;
-                        }
-                    }
-                }
-
-                state.PairingInvites ??= new List<PairingInvite>();
-                if (sidecar.PairingInvites != null)
-                {
-                    DateTimeOffset now = DateTimeOffset.UtcNow;
-                    foreach (PairingInvite invite in sidecar.PairingInvites)
-                    {
-                        if (invite == null || invite.IsExpired(now))
-                            continue;
-
-                        bool exists = state.PairingInvites.Any(i =>
-                            string.Equals(i.Code, invite.Code, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(i.Alias, invite.Alias, StringComparison.OrdinalIgnoreCase));
-
-                        if (!exists)
-                        {
-                            state.PairingInvites.Add(invite);
-                        }
-                    }
-                }
-
-                state.PutreTickets ??= new List<PutreAdmissionTicket>();
-                if (sidecar.PutreTickets != null)
-                {
-                    DateTimeOffset now = DateTimeOffset.UtcNow;
-                    foreach (PutreAdmissionTicket ticket in sidecar.PutreTickets)
-                    {
-                        if (ticket == null || ticket.IsExpired(now))
-                            continue;
-                        if (!state.PutreTickets.Any(t => string.Equals(t.DiscordUserId, ticket.DiscordUserId, StringComparison.Ordinal)))
-                        {
-                            state.PutreTickets.Add(ticket);
                         }
                     }
                 }

@@ -21,7 +21,9 @@ namespace Pelican4Ever.Core.Admin
 
         /// <summary>
         /// Hay abierto un menú que el juego no completa sin dibujarse: <c>SaveGameMenu</c> solo empieza a guardar
-        /// cuando su <c>draw()</c> ha puesto <c>hasDrawn = true</c>. Sin esto el guardado nocturno no arrancaría.
+        /// cuando su <c>draw()</c> ha puesto <c>hasDrawn = true</c>, y <c>ShippingMenu</c> aloja un <c>SaveGameMenu</c>
+        /// privado durante su <c>outro</c> que solo se dibuja desde <c>ShippingMenu.draw()</c>. Sin esto el guardado
+        /// nocturno no arrancaría.
         /// </summary>
         DrawRequiredMenu,
 
@@ -35,6 +37,15 @@ namespace Pelican4Ever.Core.Admin
     /// <summary>Decisión pura de si el host debe dibujar. Sin dependencias del juego para poder probarla.</summary>
     public static class HostRenderPolicy
     {
+        /// <summary>
+        /// Indica si el menú activo requiere ejecutar <c>Draw()</c> para completar el guardado nocturno:
+        /// <c>SaveGameMenu</c> no empieza a guardar hasta que <c>draw()</c> fija <c>hasDrawn = true</c>,
+        /// y <c>ShippingMenu</c> aloja un <c>SaveGameMenu</c> privado durante su <c>outro</c>
+        /// que solo se dibuja desde <c>ShippingMenu.draw()</c>.
+        /// </summary>
+        public static bool RequiresDrawForMenu(bool isSaveGameMenu, bool isShippingMenu) =>
+            isSaveGameMenu || isShippingMenu;
+
         public static HostRenderReason Decide(
             bool headlessEnabled,
             bool unattended,

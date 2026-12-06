@@ -228,6 +228,36 @@ namespace Pelican4Ever.Tests
         }
 
         [Fact]
+        public void ConcurrencyKeys_ResolveInEnEsZhAndFallbackProvider()
+        {
+            var en = new DictionaryTranslationProvider(LoadJson("default.json"));
+            var es = new DictionaryTranslationProvider(LoadJson("es.json"));
+            var zh = new DictionaryTranslationProvider(LoadJson("zh-CN.json"));
+            var fallback = new FallbackTranslationProvider();
+
+            string[] keys =
+            {
+                "concurrency.location_full_hud",
+                "concurrency.location_request_timeout_hud",
+                "concurrency.bridge_full_redirect_home_hud",
+                "concurrency.action_restricted_hud",
+                "concurrency.occupancy_command_help",
+                "concurrency.occupancy_disabled",
+                "concurrency.occupancy_empty",
+                "concurrency.occupancy_header"
+            };
+
+            foreach (string key in keys)
+            {
+                var tokens = new { location = "Town", current = 16, capacity = 16, bridge = "Bridge 1", limit = 24 };
+                Assert.NotEqual(key, en.Get(key, tokens));
+                Assert.NotEqual(key, es.Get(key, tokens));
+                Assert.NotEqual(key, zh.Get(key, tokens));
+                Assert.NotEqual(key, fallback.Get(key, tokens));
+            }
+        }
+
+        [Fact]
         public void Zh_CN_ResolvesCoreStrings()
         {
             var zh = new DictionaryTranslationProvider(LoadJson("zh-CN.json"));

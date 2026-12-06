@@ -207,6 +207,27 @@ namespace Pelican4Ever.Tests.Security
         }
 
         [Fact]
+        public void RegisterOrUpdateDevice_SyncsDiscordAliasAndUserIdOntoPlayerRecord()
+        {
+            var state = new ServerWorldState();
+            using var clientKey = DeviceKeyPair.Generate();
+
+            var dev = ServerDeviceRegistry.RegisterOrUpdateDevice(
+                state,
+                clientKey.GetPublicKeyBase64(),
+                "alice_discord",
+                boundPlayerId: 1001L,
+                ip: "83.44.12.50",
+                nowUtc: BaseTime,
+                discordUserId: "123456789012345678");
+
+            Assert.Equal("alice_discord", dev.Alias);
+            Assert.Equal("123456789012345678", dev.DiscordUserId);
+            Assert.Equal("alice_discord", state.Players[1001L].DiscordAlias);
+            Assert.Equal("123456789012345678", state.Players[1001L].DiscordUserId);
+        }
+
+        [Fact]
         public void SidecarPersistence_SavesAndLoadsAtomically_WithSchemaV2()
         {
             string sidecarPath = Path.Combine(tempDir, "pelican4ever_pairing.json");
@@ -214,10 +235,19 @@ namespace Pelican4Ever.Tests.Security
             using var key1 = DeviceKeyPair.Generate();
             using var key2 = DeviceKeyPair.Generate();
 
-            ServerDeviceRegistry.RegisterOrUpdateDevice(state, key1.GetPublicKeyBase64(), "Alice", 1001L);
-            ServerDeviceRegistry.RegisterOrUpdateDevice(state, key2.GetPublicKeyBase64(), "Bob", 1002L);
-
-            ClientPairingLogic.CreateInvite(state, "Charlie", "83.44.12.50", TimeSpan.FromHours(72), DateTimeOffset.UtcNow, "ABC123");
+            var dev1 = ServerDeviceRegistry.RegisterOrUpdateDevice(
+                state, key1.GetPublicKeyBase64(), "alice_dc", 1001L, discordUserId: "111222333444555666");
+            dev1.InvitedBy = "yuki";
+            dev1.ProbationStage = ProbationStage.Watching;
+            ServerDeviceRegistry.RegisterOrUpdateDevice(state, key2.GetPublicKeyBase64(), "bob_dc", 1002L);
+            state.Blacklist.Add(new BlacklistEntry
+            {
+                Fingerprint = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                Alias = "bad_actor",
+                Reason = "Flood",
+                BlacklistedBy = "yuki",
+                BlacklistedAtUtc = BaseTime
+            });
 
             // Guardar atómicamente
             SidecarPersistence.SaveAtomic(sidecarPath, state);
@@ -238,10 +268,46 @@ namespace Pelican4Ever.Tests.Security
 
             Assert.True(loaded, error);
             Assert.Equal(2, loadedState.AuthorizedDevices.Count);
-            Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(loadedState, key1.GetFingerprint(), out _));
+            Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(loadedState, key1.GetFingerprint(), out var loaded1));
+            Assert.Equal(ProbationStage.Watching, loaded1!.ProbationStage);
+            Assert.Equal("111222333444555666", loaded1.DiscordUserId);
             Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(loadedState, key2.GetFingerprint(), out _));
-            Assert.Single(loadedState.PairingInvites);
-            Assert.Equal("ABC123", loadedState.PairingInvites[0].Code);
+            Assert.Single(loadedState.Blacklist);
+        }
+
+        [Fact]
+        public void SidecarPersistence_ToleratesLegacyInviteAndTicketJsonFields_AndMigratesLegacyClients()
+        {
+            string sidecarPath = Path.Combine(tempDir, "legacy_sidecar.json");
+            using var key = DeviceKeyPair.Generate();
+            string fp = key.GetFingerprint();
+
+            string legacyJson = $$"""
+            {
+              "SchemaVersion": 2,
+              "AuthorizedDevices": {},
+              "PendingEnrollments": { "{{fp}}": { "Fingerprint": "{{fp}}", "Alias": "old" } },
+              "PairingInvites": [ { "Alias": "Charlie", "AllowedIp": "83.44.12.50", "Code": "ABC123" } ],
+              "PutreTickets": [ { "DiscordUserId": "111111111111111111", "Alias": "Char" } ],
+              "AuthorizedClients": {
+                "{{fp}}": {
+                  "ClientToken": "{{fp}}",
+                  "Alias": "LegacyFriend",
+                  "BoundPlayerId": 4004
+                }
+              },
+              "Blacklist": []
+            }
+            """;
+            File.WriteAllText(sidecarPath, legacyJson);
+
+            var loadedState = new ServerWorldState();
+            bool loaded = SidecarPersistence.LoadAndMerge(sidecarPath, loadedState, out string? error);
+
+            Assert.True(loaded, error);
+            Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(loadedState, fp, out var migrated));
+            Assert.Equal("LegacyFriend", migrated!.Alias);
+            Assert.Equal(4004L, migrated.BoundPlayerId);
         }
 
         [Fact]

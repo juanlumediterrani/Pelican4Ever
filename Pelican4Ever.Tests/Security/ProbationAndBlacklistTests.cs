@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using Pelican4Ever.Core.Admin;
-using Pelican4Ever.Core.Players;
 using Pelican4Ever.Core.Security;
 using Pelican4Ever.Core.World;
 using Xunit;
@@ -12,7 +10,7 @@ namespace Pelican4Ever.Tests.Security
     {
         private static readonly DateTimeOffset T0 = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
 
-        private static UnpairedHandshakeObservation MakeObs(string name, DeviceKeyPair key, DateTimeOffset atUtc, string ip = "198.51.100.10")
+        private static UnpairedHandshakeObservation MakeObs(DeviceKeyPair key, DateTimeOffset atUtc, string ip = "198.51.100.10")
         {
             return new UnpairedHandshakeObservation
             {
@@ -24,97 +22,144 @@ namespace Pelican4Ever.Tests.Security
         }
 
         [Fact]
-        public void OpenAndApprove_EnforcesMaxTwoConcurrentSlots_AndGraduationFreesSlot()
+        public void AdmitAndWatch_EnforcesMaxTwoObservingSlots_AndAdvanceToWatchingFreesSlot()
         {
             var state = new ServerWorldState();
             using var k1 = DeviceKeyPair.Generate();
             using var k2 = DeviceKeyPair.Generate();
             using var k3 = DeviceKeyPair.Generate();
 
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "111111111111111111", "AldeanoUno", T0, out _, out _));
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "222222222222222222", "AldeanoDos", T0.AddSeconds(10), out _, out _));
-            Assert.Equal(2, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddSeconds(20)));
-
-            // El tercer candidato queda bloqueado mientras haya 2 cupos ocupados (tickets u observación)
-            Assert.False(ProbationAndBlacklistLogic.OpenTicket(state, "333333333333333333", "AldeanoTres", T0.AddSeconds(30), out _, out string capMsg));
-            Assert.Contains("cupo", capMsg, StringComparison.OrdinalIgnoreCase);
-
-            // Aprobar el primero usando su prefijo corto de 12 hex caracteres
             var obs = new[]
             {
-                MakeObs("AldeanoUno", k1, T0.AddMinutes(1)),
-                MakeObs("AldeanoDos", k2, T0.AddMinutes(1)),
-                MakeObs("AldeanoTres", k3, T0.AddMinutes(1))
+                MakeObs(k1, T0.AddMinutes(1)),
+                MakeObs(k2, T0.AddMinutes(1)),
+                MakeObs(k3, T0.AddMinutes(10))
             };
+
             string short1 = k1.GetFingerprint()[..12];
-            Assert.True(ProbationAndBlacklistLogic.ApproveTicketDevice(state, "111111111111111111", short1, obs, T0.AddMinutes(2), out var d1, out _));
+            string short2 = k2.GetFingerprint()[..12];
+            string short3 = k3.GetFingerprint()[..12];
+
+            // Admite al primer candidato usando alias Discord de 32 chars
+            string alias32 = "very_long_discord_username_32ch_"; // 32 chars
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "111111111111111111", alias32, short1, obs, T0.AddMinutes(2), out var d1, out _));
             Assert.NotNull(d1);
-            Assert.Equal("putre", d1!.InvitedBy);
+            Assert.Equal("yuki", d1!.InvitedBy);
             Assert.Equal(ProbationStage.Observing, d1.ProbationStage);
             Assert.Equal("111111111111111111", d1.DiscordUserId);
+            Assert.Equal(alias32, d1.Alias);
             Assert.True(ServerDeviceRegistry.IsDeviceAuthorized(state, d1.Fingerprint, out _));
 
-            // 1 observando + 1 ticket => sigue en 2 cupos
-            Assert.Equal(2, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(3)));
-            Assert.False(ProbationAndBlacklistLogic.OpenTicket(state, "333333333333333333", "AldeanoTres", T0.AddMinutes(3), out _, out _));
+            // Admite al segundo candidato -> 2/2 huecos ocupados
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "222222222222222222", "bob.farmer-99", short2, obs, T0.AddMinutes(3), out var d2, out _));
+            Assert.Equal(2, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
 
-            // Graduar el primero a los 10 min libera 1 cupo (el ticket 2 sigue vigente hasta los 30 min)
-            Assert.True(ProbationAndBlacklistLogic.GraduateDevice(state, d1.Alias, T0.AddMinutes(10), out var graduated, out _));
+            // El tercer candidato queda bloqueado mientras haya 2 en observación inicial (15m)
+            Assert.False(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "333333333333333333", "carol_dc", short3, obs, T0.AddMinutes(4), out _, out string capMsg));
+            Assert.Contains("cupo", capMsg, StringComparison.OrdinalIgnoreCase);
+
+            // Al avanzar al candidato 1 a vigilancia de 2h se libera su hueco inmediatamente
+            Assert.True(ProbationAndBlacklistLogic.AdvanceToWatching(
+                state, d1.Fingerprint[..12], T0.AddMinutes(16), out var watchingDev, out _));
+            Assert.Equal(ProbationStage.Watching, watchingDev!.ProbationStage);
+            Assert.Equal(1, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
+
+            // Idempotencia si se vuelve a llamar AdvanceToWatching sobre alguien ya en Watching
+            Assert.True(ProbationAndBlacklistLogic.AdvanceToWatching(
+                state, d1.Alias, T0.AddMinutes(17), out _, out _));
+
+            // Con el hueco libre ya puede entrar el tercer candidato
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "333333333333333333", "carol_dc", short3, obs, T0.AddMinutes(17), out var d3, out _));
+            Assert.Equal(ProbationStage.Observing, d3!.ProbationStage);
+            Assert.Equal(2, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
+
+            // El candidato en vigilancia (2h) puede graduarse correctamente al pasar 24h + rollover
+            Assert.True(ProbationAndBlacklistLogic.GraduateDevice(
+                state, d1.Alias, T0.AddHours(25), out var graduated, out _));
             Assert.Equal(ProbationStage.Graduated, graduated!.ProbationStage);
-            Assert.Equal(1, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(10)));
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "333333333333333333", "AldeanoTres", T0.AddMinutes(10), out _, out _));
+
+            // Ni graduados ni aprobados por el dueño pueden retroceder a Watching
+            Assert.False(ProbationAndBlacklistLogic.AdvanceToWatching(state, d1.Alias, T0.AddHours(26), out _, out _));
+            using var ownerKey = DeviceKeyPair.Generate();
+            var ownerObs = new[] { MakeObs(ownerKey, T0.AddMinutes(1)) };
+            Assert.True(DeviceEnrollmentLogic.ApproveObservedDevice(
+                state, ownerKey.GetFingerprint()[..12], "owner_friend", ownerObs, T0.AddMinutes(2), out var ownerDev, out _));
+            Assert.Equal(ProbationStage.None, ownerDev!.ProbationStage);
+            Assert.False(ProbationAndBlacklistLogic.AdvanceToWatching(state, ownerDev.Alias, T0.AddMinutes(20), out _, out _));
         }
 
         [Fact]
-        public void Blacklist_BlocksTicketReopenAndDeviceAuth_AndOnlyRemoveFromBlacklistFreesIt()
+        public void Blacklist_DuringObservingOrWatching_RevokesFreesSlot_AndBlocksUntilOwnerRemoval()
         {
             var state = new ServerWorldState();
-            using var key = DeviceKeyPair.Generate();
-            string fp = key.GetFingerprint();
+            using var kObs = DeviceKeyPair.Generate();
+            using var kWatch = DeviceKeyPair.Generate();
+            string fpObs = kObs.GetFingerprint();
+            string fpWatch = kWatch.GetFingerprint();
 
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "444444444444444444", "Trolero", T0, out _, out _));
-            var obs = new[] { MakeObs("Trolero", key, T0.AddMinutes(1), "203.0.113.55") };
-            Assert.True(ProbationAndBlacklistLogic.ApproveTicketDevice(state, "444444444444444444", fp[..12], obs, T0.AddMinutes(2), out var dev, out _));
-            dev!.BoundPlayerId = 9001;
-            var rec = state.GetOrCreatePlayer(9001, "Trolero");
-            rec.OwnerToken = fp;
+            var obs = new[]
+            {
+                MakeObs(kObs, T0.AddMinutes(1), "203.0.113.55"),
+                MakeObs(kWatch, T0.AddMinutes(1), "203.0.113.56")
+            };
 
-            // Putre revoca -> entra directamente a lista negra y libera su cupo
-            Assert.True(ProbationAndBlacklistLogic.AddToBlacklist(state, "444444444444444444", "Flood + VisitorGuard", "putre", T0.AddMinutes(10), out var entry, out var affectedIds, out _));
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "444444444444444444", "trolero_obs", fpObs[..12], obs, T0.AddMinutes(2), out var devObs, out _));
+            devObs!.BoundPlayerId = 9001;
+            var recObs = state.GetOrCreatePlayer(9001, "TroleroObs");
+            recObs.OwnerToken = fpObs;
+            recObs.DiscordUserId = "444444444444444444";
+            recObs.DiscordAlias = "trolero_obs";
+
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "555555555555555555", "trolero_watch", fpWatch[..12], obs, T0.AddMinutes(3), out var devWatch, out _));
+            Assert.True(ProbationAndBlacklistLogic.AdvanceToWatching(
+                state, fpWatch[..12], T0.AddMinutes(18), out _, out _));
+
+            // 1 en Observing + 1 en Watching => solo 1 hueco ocupado
+            Assert.Equal(1, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
+
+            // Blacklist sobre el que estaba en Observing libera el hueco y limpia posesión
+            Assert.True(ProbationAndBlacklistLogic.AddToBlacklist(
+                state, "444444444444444444", "Flood + VisitorGuard", "yuki", T0.AddMinutes(20), out var entry, out var affectedIds, out _));
             Assert.NotNull(entry);
             Assert.Contains(9001L, affectedIds);
-            Assert.Equal(DeviceStatus.Blacklisted, state.AuthorizedDevices[fp].Status);
-            Assert.Equal(ProbationStage.Blacklisted, state.AuthorizedDevices[fp].ProbationStage);
-            Assert.False(ServerDeviceRegistry.IsDeviceAuthorized(state, fp, out _));
-            Assert.Equal(0, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(11)));
-            Assert.True(string.IsNullOrEmpty(rec.OwnerToken));
+            Assert.Equal(DeviceStatus.Blacklisted, state.AuthorizedDevices[fpObs].Status);
+            Assert.Equal(ProbationStage.Blacklisted, state.AuthorizedDevices[fpObs].ProbationStage);
+            Assert.False(ServerDeviceRegistry.IsDeviceAuthorized(state, fpObs, out _));
+            Assert.Equal(0, ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state));
+            Assert.True(string.IsNullOrEmpty(recObs.OwnerToken));
 
-            // No puede volver a pedir ticket ni con otro alias si coincide DiscordUserId
-            Assert.False(ProbationAndBlacklistLogic.OpenTicket(state, "444444444444444444", "OtroAlias", T0.AddMinutes(12), out _, out string blockMsg));
+            // Blacklist sobre el que estaba en Watching también lo revoca permanentemente
+            Assert.True(ProbationAndBlacklistLogic.AddToBlacklist(
+                state, "trolero_watch", "Tag injection", "yuki", T0.AddMinutes(25), out _, out _, out _));
+            Assert.Equal(DeviceStatus.Blacklisted, state.AuthorizedDevices[fpWatch].Status);
+            Assert.False(ServerDeviceRegistry.IsDeviceAuthorized(state, fpWatch, out _));
+
+            // Bloquea nueva admisión tanto por Discord ID como por huella
+            using var freshKey = DeviceKeyPair.Generate();
+            var freshObs = new[]
+            {
+                MakeObs(freshKey, T0.AddMinutes(26)),
+                MakeObs(kObs, T0.AddMinutes(26))
+            };
+            Assert.False(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "444444444444444444", "otro_alias", freshKey.GetFingerprint()[..12], freshObs, T0.AddMinutes(27), out _, out string blockMsg));
             Assert.Contains("lista negra", blockMsg, StringComparison.OrdinalIgnoreCase);
-            Assert.True(ProbationAndBlacklistLogic.IsBlacklisted(state, fp, null, out _));
 
-            // Solo RemoveFromBlacklist (propietario) lo retira; el dispositivo queda Revoked (requiere nueva invitación)
-            Assert.True(ProbationAndBlacklistLogic.RemoveFromBlacklist(state, fp[..12], out _, out _));
-            Assert.False(ProbationAndBlacklistLogic.IsBlacklisted(state, fp, "444444444444444444", out _));
-            Assert.False(ServerDeviceRegistry.IsDeviceAuthorized(state, fp, out _));
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "444444444444444444", "OtroAlias", T0.AddMinutes(15), out _, out _));
-        }
+            Assert.False(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "666666666666666666", "cuenta_nueva", fpObs[..12], freshObs, T0.AddMinutes(27), out _, out _));
 
-        [Fact]
-        public void ExpiredTicketsAndCancel_FreeSlotsAutomatically()
-        {
-            var state = new ServerWorldState();
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "555555555555555555", "Uno", T0, out _, out _));
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "666666666666666666", "Dos", T0, out _, out _));
-            Assert.Equal(2, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(1)));
-
-            Assert.True(ProbationAndBlacklistLogic.CancelTicket(state, "Uno", out _));
-            Assert.Equal(1, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(2)));
-
-            // Tras 31 min expira el segundo ticket automáticamente
-            Assert.Equal(0, ProbationAndBlacklistLogic.CountPutreActiveSlots(state, T0.AddMinutes(31)));
-            Assert.True(ProbationAndBlacklistLogic.OpenTicket(state, "777777777777777777", "Tres", T0.AddMinutes(31), out _, out _));
+            // Solo RemoveFromBlacklist (propietario) retira el veto y deja Readmitir una observación nueva
+            Assert.True(ProbationAndBlacklistLogic.RemoveFromBlacklist(state, fpObs[..12], out _, out _));
+            Assert.False(ProbationAndBlacklistLogic.IsBlacklisted(state, fpObs, "444444444444444444", out _));
+            Assert.True(ProbationAndBlacklistLogic.AdmitObservedDevice(
+                state, "444444444444444444", "trolero_ok", fpObs[..12], freshObs, T0.AddMinutes(28), out var readmitted, out _));
+            Assert.Equal(ProbationStage.Observing, readmitted!.ProbationStage);
         }
 
         [Fact]
@@ -129,19 +174,25 @@ namespace Pelican4Ever.Tests.Security
         }
 
         [Fact]
-        public void RemoteCommandsAndHostApiCatalog_RegisterProbationAndOwnerOnlyRemove()
+        public void RemoteCommandsAndHostApiCatalog_RegisterConsolidatedProbationAndRejectLegacy()
         {
-            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_ticket"));
-            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_approve"));
+            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_status"));
+            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_admit"));
+            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_watch"));
             Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_graduate"));
-            Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_cancel"));
             Assert.NotNull(RemoteCommandCatalog.Find("p4e_probation_blacklist"));
+
+            Assert.Null(RemoteCommandCatalog.Find("p4e_probation_ticket"));
+            Assert.Null(RemoteCommandCatalog.Find("p4e_probation_approve"));
+            Assert.Null(RemoteCommandCatalog.Find("p4e_probation_cancel"));
+            Assert.Null(RemoteCommandCatalog.Find("p4e_pair_allow"));
 
             var removeSpec = RemoteCommandCatalog.Find("p4e_blacklist_remove");
             Assert.NotNull(removeSpec);
             Assert.Equal(RemoteCommandRisk.Sensitive, removeSpec!.Risk);
 
             Assert.Contains(HostApiCatalog.Routes, r => r.Method == "GET" && r.Path == "/api/v1/host/probation");
+            Assert.Equal("player.probation.watching", HostEventTypes.PlayerProbationWatching);
             Assert.Equal("player.blacklisted", HostEventTypes.PlayerBlacklisted);
             Assert.Equal("player.blacklist.removed", HostEventTypes.PlayerBlacklistRemoved);
             Assert.Equal("player.probation.graduated", HostEventTypes.PlayerProbationGraduated);

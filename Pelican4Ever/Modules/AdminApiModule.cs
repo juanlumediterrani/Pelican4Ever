@@ -457,17 +457,63 @@ namespace Pelican4Ever.Modules
 
                 case "GET /api/v1/host/health":
                 {
-                    // Lectura directa de instantánea atómica fuera de MainThreadActionQueue (ADR-0010, TASK-2503).
+                    // Lectura directa de instantánea atómica fuera de MainThreadActionQueue (ADR-0010, TASK-2503, TASK-2701).
                     HostHealthDto dto = context!.HealthTracker.BuildDto();
+                    (bool blockingEvent, string? activeMenu) = HeadlessEventGuardModule.GetBlockingStateSnapshot();
+                    dto.BlockingEventActive = blockingEvent;
+                    dto.ActiveMenuName = activeMenu;
                     WriteJson(res, dto);
                     break;
                 }
 
                 case "GET /api/v1/host/concurrency":
                 {
-                    string? instrParam = req.QueryString["instrumentation"];
-                    HostConcurrencyStatusDto dto = ExecuteOnGameThread(() => BuildHostConcurrencyDto(instrParam));
+                    int historyCount = 0;
+                    if (int.TryParse(req.QueryString["history"], out int parsedHistory))
+                        historyCount = Math.Clamp(parsedHistory, 0, 180);
+
+                    HostConcurrencyStatusDto dto = ExecuteOnGameThread(() => BuildHostConcurrencyDto(historyCount));
                     WriteJson(res, dto);
+                    break;
+                }
+
+                case "POST /api/v1/host/concurrency":
+                {
+                    HostConcurrencyControlRequestDto? body = ReadJsonBody<HostConcurrencyControlRequestDto>(req);
+                    string action = (body?.Action ?? string.Empty).Trim().ToLowerInvariant();
+                    if (action is not ("on" or "off" or "reset"))
+                    {
+                        res.StatusCode = (int)HttpStatusCode.BadRequest;
+                        WriteJson(res, new HostActionResultDto
+                        {
+                            Ok = false,
+                            Message = "El campo 'action' debe ser 'on', 'off' o 'reset'."
+                        });
+                        return;
+                    }
+
+                    MainThreadExecutionResult<string> result = ExecuteWithThreadInfoOnGameThread(() =>
+                    {
+                        switch (action)
+                        {
+                            case "on":
+                                ConcurrencyMetricsTracker.SetEnabled(true);
+                                return "Instrumentación de concurrencia activada.";
+                            case "off":
+                                ConcurrencyMetricsTracker.SetEnabled(false);
+                                return "Instrumentación de concurrencia desactivada.";
+                            default:
+                                ConcurrencyMetricsTracker.Reset();
+                                return "Contadores y ventanas de instrumentación reiniciados.";
+                        }
+                    });
+
+                    WriteJson(res, new HostActionResultDto
+                    {
+                        Ok = true,
+                        Message = result.Value,
+                        ExecutedOnThreadId = result.ExecutedOnThreadId
+                    });
                     break;
                 }
 
@@ -915,6 +961,15 @@ namespace Pelican4Ever.Modules
             {
                 bool isOnline = onlineFarmers.TryGetValue(p.UniqueMultiplayerID, out Farmer? farmer);
                 var residence = state.FindResidenceOf(p.UniqueMultiplayerID);
+                bool isAgentHost = p.UniqueMultiplayerID == hostId && context!.Config.AgentHost;
+                bool isInHome = isAgentHost && isOnline && farmer?.currentLocation is StardewValley.Locations.FarmHouse;
+
+                AuthorizedDevice? boundDev = null;
+                if (!string.IsNullOrWhiteSpace(p.OwnerToken) && state.AuthorizedDevices != null)
+                    state.AuthorizedDevices.TryGetValue(p.OwnerToken, out boundDev);
+                boundDev ??= state.AuthorizedDevices?.Values.FirstOrDefault(d => d != null && d.BoundPlayerId == p.UniqueMultiplayerID);
+                string discordUserId = !string.IsNullOrWhiteSpace(p.DiscordUserId) ? p.DiscordUserId : (boundDev?.DiscordUserId ?? string.Empty);
+                string discordAlias = !string.IsNullOrWhiteSpace(p.DiscordAlias) ? p.DiscordAlias : (boundDev?.Alias ?? string.Empty);
 
                 response.Players.Add(new HostPlayerDetailDto
                 {
@@ -929,7 +984,7 @@ namespace Pelican4Ever.Modules
                     ResidenceDoorId = residence?.DoorId ?? string.Empty,
                     ResidenceFarmType = residence?.FarmType ?? string.Empty,
                     InFestival = inFestivalIds.Contains(p.UniqueMultiplayerID),
-                    SleepState = SleepPolicy.GetState(p, today, isOnline).ToString(),
+                    SleepState = SleepPolicy.GetState(p, today, isOnline, isAgentHost, isInHome).ToString(),
                     LastActiveGameDay = p.LastActiveGameDay,
                     RestedOnGameDay = p.RestedOnGameDay,
                     LastOutcome = p.LastOutcome.ToString(),
@@ -941,9 +996,25 @@ namespace Pelican4Ever.Modules
                     SatietyGameDay = p.SatietyGameDay,
                     PendingMarketGold = p.PendingMarketGold,
                     IsClaimed = PlayerAuthLogic.IsClaimed(p),
-                    OwnerTokenMasked = PlayerAuthLogic.MaskToken(p.OwnerToken)
+                    OwnerTokenMasked = PlayerAuthLogic.MaskToken(p.OwnerToken),
+                    DiscordUserId = discordUserId,
+                    DiscordAlias = discordAlias
                 });
             }
+
+            Farmer? master = Context.IsWorldReady ? Game1.MasterPlayer : null;
+            Farmer? onlineHost = null;
+            bool masterOnline = hostId != 0 && onlineFarmers.TryGetValue(hostId, out onlineHost);
+            Farmer? hostSnapshot = onlineHost ?? master;
+            response.NativeHost = HostPlayersResponseDto.BuildNativeHost(
+                worldReady: Context.IsWorldReady && master != null,
+                masterPlayerId: hostId,
+                masterName: hostSnapshot?.Name,
+                masterOnline: masterOnline,
+                masterLocationName: hostSnapshot?.currentLocation?.NameOrUniqueName,
+                masterTileX: hostSnapshot?.TilePoint.X ?? 0,
+                masterTileY: hostSnapshot?.TilePoint.Y ?? 0,
+                players: response.Players);
 
             return response;
         }
@@ -952,44 +1023,26 @@ namespace Pelican4Ever.Modules
         {
             var state = context!.WorldState;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ProbationAndBlacklistLogic.PurgeExpiredTickets(state, now);
 
             int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
             var onlineById = Context.IsWorldReady
                 ? Game1.getOnlineFarmers().ToDictionary(f => f.UniqueMultiplayerID)
                 : new Dictionary<long, Farmer>();
 
-            int used = ProbationAndBlacklistLogic.CountPutreActiveSlots(state, now);
+            int used = ProbationAndBlacklistLogic.CountActiveAdmissionSlots(state);
             var response = new HostProbationResponseDto
             {
-                MaxSlots = ProbationAndBlacklistLogic.MaxConcurrentPutreSlots,
+                MaxSlots = ProbationAndBlacklistLogic.MaxConcurrentAdmissionSlots,
                 UsedSlots = used,
-                AvailableSlots = Math.Max(0, ProbationAndBlacklistLogic.MaxConcurrentPutreSlots - used),
+                AvailableSlots = Math.Max(0, ProbationAndBlacklistLogic.MaxConcurrentAdmissionSlots - used),
                 CurrentGameDay = today
             };
-
-            if (state.PutreTickets != null)
-            {
-                foreach (PutreAdmissionTicket t in state.PutreTickets.OrderBy(x => x.CreatedAtUtc))
-                {
-                    if (t == null)
-                        continue;
-
-                    response.Tickets.Add(new HostProbationTicketDto
-                    {
-                        DiscordUserId = t.DiscordUserId,
-                        Alias = t.Alias,
-                        CreatedAtUtc = t.CreatedAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                        ExpiresAtUtc = t.ExpiresAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-                    });
-                }
-            }
 
             if (state.AuthorizedDevices != null)
             {
                 foreach (AuthorizedDevice d in state.AuthorizedDevices.Values
                     .Where(d => d != null &&
-                        (string.Equals(d.InvitedBy, "putre", StringComparison.OrdinalIgnoreCase) ||
+                        (ProbationAndBlacklistLogic.IsAutonomousGateInvite(d.InvitedBy) ||
                          d.ProbationStage != ProbationStage.None))
                     .OrderBy(d => d.CreatedAtUtc))
                 {
@@ -1096,27 +1149,23 @@ namespace Pelican4Ever.Modules
             return (int)Math.Round(satiety);
         }
 
-        private static HostConcurrencyStatusDto BuildHostConcurrencyDto(string? instrumentationAction)
+        private static HostConcurrencyStatusDto BuildHostConcurrencyDto(int historyCount)
         {
-            if (!string.IsNullOrWhiteSpace(instrumentationAction))
-            {
-                string mode = instrumentationAction.Trim().ToLowerInvariant();
-                if (mode is "on" or "true" or "1")
-                    ConcurrencyMetricsTracker.SetEnabled(true);
-                else if (mode is "off" or "false" or "0")
-                    ConcurrencyMetricsTracker.SetEnabled(false);
-                else if (mode == "reset")
-                    ConcurrencyMetricsTracker.Reset();
-            }
-
             ConcurrencyWindowSnapshot window = ConcurrencyMetricsTracker.GetLatestOrCurrentSnapshot();
             long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
             int connectedClients = Context.IsWorldReady
                 ? Game1.getOnlineFarmers().Count(f => f != null && f.UniqueMultiplayerID != hostId)
                 : 0;
 
+            string? festLoc = Context.IsWorldReady && !string.IsNullOrWhiteSpace(Game1.whereIsTodaysFest)
+                ? Game1.whereIsTodaysFest
+                : null;
+            string? festId = festLoc != null && Context.IsWorldReady && Utility.isFestivalDay(Game1.dayOfMonth, Game1.season)
+                ? $"festival_{Game1.currentSeason}{Game1.dayOfMonth}"
+                : null;
+
             var locations = FarmSlotModule.LocationCapacity
-                .GetOccupancySnapshot(window.LocationOccupancy, DateTimeOffset.UtcNow)
+                .GetOccupancySnapshot(window.LocationOccupancy, DateTimeOffset.UtcNow, festLoc, festId)
                 .Select(info => new HostConcurrencyLocationDto
                 {
                     LocationName = info.LocationName,
@@ -1125,6 +1174,10 @@ namespace Pelican4Ever.Modules
                     Capacity = info.Capacity
                 })
                 .ToList();
+
+            var history = historyCount > 0
+                ? new List<ConcurrencyWindowSnapshot>(ConcurrencyMetricsTracker.GetRecentWindowsSnapshot(historyCount))
+                : new List<ConcurrencyWindowSnapshot>();
 
             return new HostConcurrencyStatusDto
             {
@@ -1136,7 +1189,8 @@ namespace Pelican4Ever.Modules
                 FarmerDeltaBroadcastPeriod = context.Config.FarmerDeltaBroadcastPeriod,
                 InstrumentationEnabled = ConcurrencyMetricsTracker.IsEnabled,
                 Locations = locations,
-                LatestWindow = window
+                LatestWindow = window,
+                History = history
             };
         }
 
@@ -1199,15 +1253,19 @@ namespace Pelican4Ever.Modules
                 });
             }
 
+            long hostId = Context.IsWorldReady && Game1.MasterPlayer != null ? Game1.MasterPlayer.UniqueMultiplayerID : 0;
             foreach (var p in state.Players.Values)
             {
                 bool isOnline = onlineIds.Contains(p.UniqueMultiplayerID);
+                bool isAgentHost = p.UniqueMultiplayerID == hostId && context!.Config.AgentHost;
+                Farmer? farmer = isAgentHost && isOnline ? Game1.MasterPlayer : null;
+                bool isInHome = isAgentHost && isOnline && farmer?.currentLocation is StardewValley.Locations.FarmHouse;
                 statusDto.Players.Add(new PlayerStatusDto
                 {
                     Id = p.UniqueMultiplayerID,
                     Name = p.PlayerName,
                     IsOnline = isOnline,
-                    SleepState = SleepPolicy.GetState(p, today, isOnline).ToString(),
+                    SleepState = SleepPolicy.GetState(p, today, isOnline, isAgentHost, isInHome).ToString(),
                     FarmSlotId = p.FarmSlotId ?? "—",
                     SatietyUsed = ProjectedSatietyPoints(p, null),
                     PendingMarketGold = p.PendingMarketGold

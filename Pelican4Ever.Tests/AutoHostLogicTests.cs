@@ -104,4 +104,14 @@ public class AutoHostLogicTests
     [Fact]
     public void PortGate_DefaultWindowIsSixtySeconds() =>
         Assert.Equal(60, AutoHostLogic.PortWaitSeconds);
+
+    [Fact]
+    public void ShouldForceProcessExit_RespectsGraceWindow()
+    {
+        var requested = new System.DateTimeOffset(2026, 11, 29, 22, 15, 35, System.TimeSpan.Zero);
+        Assert.False(AutoHostLogic.ShouldForceProcessExit(null, requested.AddSeconds(10)));
+        Assert.False(AutoHostLogic.ShouldForceProcessExit(requested, requested.AddSeconds(4.9)));
+        Assert.True(AutoHostLogic.ShouldForceProcessExit(requested, requested.AddSeconds(AutoHostLogic.ExitFallbackSeconds)));
+        Assert.True(AutoHostLogic.ShouldForceProcessExit(requested, requested.AddSeconds(10)));
+    }
 }

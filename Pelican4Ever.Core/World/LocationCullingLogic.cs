@@ -142,6 +142,15 @@ namespace Pelican4Ever.Core.World
             }
             return result;
         }
+
+        /// <summary>
+        /// Evita enviar un delta tipo 6 redundante al receptor al que se acaba de enviar una foto completa tipo 3
+        /// en el mismo ciclo (el estado completo ya incluye la mutación). Mantiene otros mensajes de ubicación (p. ej. sprites tipo 7).
+        /// </summary>
+        public static bool ShouldSkipRedundantDeltaAfterFullSync(byte messageType, bool justSentFullSnapshot)
+        {
+            return justSentFullSnapshot && messageType == 6;
+        }
     }
 
     /// <summary>
@@ -191,6 +200,42 @@ namespace Pelican4Ever.Core.World
                 _rootRevisions[key] = rev;
 
                 if (deliveredPeerIds != null && _peerSyncedRevisions.TryGetValue(key, out var peerMap))
+                {
+                    foreach (long pid in deliveredPeerIds)
+                    {
+                        if (pid != 0 && peerMap.ContainsKey(pid))
+                            peerMap[pid] = rev;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Registra un reenvío de delta iniciado por un cliente (<paramref name="senderPeerId"/>): actualiza la revisión
+        /// de la raíz conservando sincronizado tanto al emisor (que ya tiene su propio estado) como a los destinatarios.
+        /// </summary>
+        public void RecordClientDeltaRebroadcast(string? rootLocationName, long senderPeerId, IEnumerable<long>? deliveredPeerIds)
+        {
+            if (string.IsNullOrWhiteSpace(rootLocationName))
+                return;
+
+            string key = rootLocationName.Trim();
+            lock (_sync)
+            {
+                _rootRevisions.TryGetValue(key, out long rev);
+                rev = rev <= 0 ? 1L : rev + 1L;
+                _rootRevisions[key] = rev;
+
+                if (!_peerSyncedRevisions.TryGetValue(key, out var peerMap))
+                {
+                    peerMap = new Dictionary<long, long>();
+                    _peerSyncedRevisions[key] = peerMap;
+                }
+
+                if (senderPeerId != 0)
+                    peerMap[senderPeerId] = rev;
+
+                if (deliveredPeerIds != null)
                 {
                     foreach (long pid in deliveredPeerIds)
                     {

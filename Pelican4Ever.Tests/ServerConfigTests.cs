@@ -15,6 +15,7 @@ public class ServerConfigTests
         Assert.Equal(new TimeSpan(2, 0, 0), config.ParsedCalendarDayChangeTime);
         Assert.Equal(new TimeSpan(1, 50, 0), config.ParsedNightHoldStart);
         Assert.Equal(DayOfWeek.Monday, config.ParsedCalendarEpoch.DayOfWeek);
+        Assert.True(config.HideClientIpInChat);
     }
 
     [Theory]
@@ -117,6 +118,22 @@ public class ServerConfigTests
         Assert.Contains(errors, e => e.Contains(nameof(ServerConfig.HostEventAutoResolveDelaySeconds)));
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(8085, false)]
+    [InlineData(1024, false)]
+    [InlineData(65535, false)]
+    [InlineData(1023, true)]
+    [InlineData(65536, true)]
+    [InlineData(-1, true)]
+    public void AdminApiPortIsZeroOrAPrivilegedFreePort(int port, bool expectError)
+    {
+        var config = new ServerConfig { AdminApiPort = port };
+        bool hasError = System.Linq.Enumerable.Any(
+            config.Validate(), e => e.Contains(nameof(ServerConfig.AdminApiPort)));
+        Assert.Equal(expectError, hasError);
+    }
+
     [Fact]
     public void ModulesAreEnabledUnlessExplicitlyDisabled()
     {
@@ -132,12 +149,8 @@ public class ServerConfigTests
     {
         var config = new ServerConfig();
         Assert.True(config.RequirePairingWhitelist);
-        Assert.Equal(72, config.PairingInviteTtlHours);
         Assert.False(config.ProtectPublicHubs);
         Assert.Empty(config.Validate());
-
-        var invalidTtl = new ServerConfig { PairingInviteTtlHours = 0 };
-        Assert.Contains(invalidTtl.Validate(), e => e.Contains(nameof(ServerConfig.PairingInviteTtlHours)));
     }
 
     [Theory]

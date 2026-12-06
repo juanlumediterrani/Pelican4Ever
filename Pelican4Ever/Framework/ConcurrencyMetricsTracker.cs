@@ -85,6 +85,20 @@ namespace Pelican4Ever.Framework
             lock (HistorySync) return RecentWindows.ToList();
         }
 
+        public static List<ConcurrencyWindowSnapshot> GetRecentWindowsSnapshot(int maxCount)
+        {
+            if (maxCount <= 0)
+                return new List<ConcurrencyWindowSnapshot>();
+
+            int clamped = Math.Min(maxCount, MaxStoredWindows);
+            lock (HistorySync)
+            {
+                if (RecentWindows.Count <= clamped)
+                    return RecentWindows.ToList();
+                return RecentWindows.Skip(RecentWindows.Count - clamped).ToList();
+            }
+        }
+
         /// <summary>Inicializa el rastreador de concurrencia. Solo instala parches Harmony si está habilitado en config.</summary>
         public static void Initialize(ModContext ctx)
         {
@@ -336,7 +350,7 @@ namespace Pelican4Ever.Framework
                 : 0d;
             lastTickStartTimestamp = currentTickStartTimestamp;
 
-            double overheadStart = endTs;
+            long overheadStart = endTs;
             activeBuilder.RecordTickWork(workMs, cadenceMs, currentTickOverheadMs);
 
             double windowElapsedSeconds = (endTs - windowStartTimestamp) / (double)Stopwatch.Frequency;

@@ -427,7 +427,8 @@ namespace Pelican4Ever.Modules
             SaveLoadPromptDecision decision = ModActivationLogic.DecideOnSaveLoad(
                 context.IsModEnabled,
                 context.Config.AutoHostSaveName,
-                isFarmhandSlot: false);
+                isFarmhandSlot: false,
+                acknowledgeLocalSaveLoad: context.Config.AcknowledgeLocalSaveLoad);
 
             if (decision != SaveLoadPromptDecision.PromptToDisableBeforeLoad)
                 return false;

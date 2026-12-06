@@ -4,6 +4,7 @@ using HarmonyLib;
 using Microsoft.Xna.Framework;
 using Pelican4Ever.Core.Admin;
 using Pelican4Ever.Core.Festivals;
+using Pelican4Ever.Core.World;
 using Pelican4Ever.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
@@ -142,7 +143,10 @@ namespace Pelican4Ever.Modules
             FestivalParticipationModule.OnFestivalEventEnded();
             Game1.currentMinigame = null;
             Game1.exitActiveMenu();
-            __instance.endBehaviors();
+            using (FarmSlotModule.BeginForcedEntryOrigin(LocationEntryOrigin.EventOrFestivalEnd))
+            {
+                __instance.endBehaviors();
+            }
             Game1.changeMusicTrack("none");
 
             context?.Monitor.Log($"[FestivalAccessModule] {who.Name} sale del festival hacia {exit.TargetName} ({exit.TargetX}, {exit.TargetY}).", LogLevel.Trace);

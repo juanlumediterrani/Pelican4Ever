@@ -59,7 +59,7 @@ Devuelve la hora del juego y real, si el servidor está en tramo de madrugada (`
 
 ### `GET /api/v1/host/players`
 
-Devuelve los jugadores conectados y registrados, su ubicación y coordenadas actuales, su residencia asignada, si están dentro del festival de hoy y su `PlayerRecord` completo (estado de descanso y saciedad).
+Devuelve los jugadores conectados y registrados, su ubicación y coordenadas actuales, su residencia asignada, si están dentro del festival de hoy, su `PlayerRecord` completo (estado de descanso y saciedad) y la instantánea nativa del anfitrión (`NativeHost`, o `null` si aún no hay partida cargada) para vincular el `UniqueMultiplayerID` del host con su registro persistido incluso antes del primer descanso.
 
 **Respuesta `200 OK` (`HostPlayersResponseDto`):**
 ```json
@@ -91,9 +91,22 @@ Devuelve los jugadores conectados y registrados, su ubicación y coordenadas act
       "SatietyGameDay": 12,
       "PendingMarketGold": 0,
       "IsClaimed": true,
-      "OwnerTokenMasked": "a1b2...c5d6"
+      "OwnerTokenMasked": "a1b2...c5d6",
+      "DiscordUserId": "123456789012345678",
+      "DiscordAlias": "alice_discord"
     }
-  ]
+  ],
+  "NativeHost": {
+    "PlayerId": 1234567890,
+    "Name": "VoyagerHost",
+    "IsOnline": true,
+    "LocationName": "Town",
+    "TileX": 28,
+    "TileY": 67,
+    "IsRegistered": true,
+    "SleepState": "Rested",
+    "RestedOnGameDay": 12
+  }
 }
 ```
 
@@ -342,17 +355,13 @@ Lista **cerrada** de comandos de consola de Pelican que se pueden ejecutar a dis
 }
 ```
 
-`Risk`: **`Read`** solo informa (`p4e_status`, `p4e_doors`, `p4e_claim_list`, `p4e_pair_list`); **`Safe`** cambia algo sin poder perder progreso (`p4e_checkpoint_now`: guarda y copia sin cambiar de día; `p4e_pair_allow <usuario> <ip>`: prepara un alta por IP con código de pairing válido `PairingInviteTtlHours`, 72 h por defecto); **`Sensitive`** cambia el mundo o a un jugador (`p4e_claim_reset`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_pair_revoke`, `p4e_forage_wave`, `p4e_festival_move`, `p4e_time`): quien lo invoque debería tener la aprobación del dueño. Quedan fuera a propósito `p4e_rollover_now` (adelanta el día; usa `POST /api/rollover`), `p4e_safe_restart` (tiene su ruta con avisos), `p4e_migrate_save`, `p4e_give_*` y los comandos de prueba.
+`Risk`: **`Read`** solo informa (`p4e_status`, `p4e_doors`, `p4e_claim_list`, `p4e_pair_list`, `p4e_probation_status`); **`Safe`** cambia algo sin poder perder progreso (`p4e_checkpoint_now`: guarda y copia sin cambiar de día; `p4e_probation_admit`, `p4e_probation_watch`, `p4e_probation_graduate`, `p4e_probation_blacklist`: gestión del ciclo `#pelican-gate` / probation / blacklist); **`Sensitive`** cambia el mundo o autoriza/revoca a un jugador manualmente (`p4e_claim_reset`, `p4e_pair_approve`, `p4e_migrate_player`, `p4e_pair_revoke`, `p4e_blacklist_remove`, `p4e_forage_wave`, `p4e_festival_move`, `p4e_time`): requiere aprobación del dueño. Quedan fuera a propósito `p4e_rollover_now` (adelanta el día; usa `POST /api/rollover`), `p4e_safe_restart` (tiene su ruta con avisos), `p4e_migrate_save`, `p4e_give_*` y los comandos de prueba.
 
 `p4e_time` usa la misma gramática que el comando de consola (`+X`, `-X`, `X`, `Xm`, `reset`, `set HH:mm`, `set HHMM`, `set=...`); no se añaden formatos nuevos.
 
-Hay comandos que **solo** existen en la consola de SMAPI y no en esta lista: `p4e_pair_reject`
-(rechaza una solicitud pendiente), `p4e_checkpoint_spike` (requiere `CheckpointDebugMode`), los
-`p4e_farm_*`, `p4e_skill`, `p4e_weather`, `p4e_lightning` (requieren `EnableTestCommands`),
-`p4e_render`, `p4e_rollover_now`, `p4e_safe_restart`, `p4e_migrate_save` y
-`p4e_give_*`.
+Hay comandos que **solo** existen en la consola de SMAPI y no en esta lista: `p4e_checkpoint_spike` (requiere `CheckpointDebugMode`), los `p4e_farm_*`, `p4e_skill`, `p4e_weather`, `p4e_lightning` (requieren `EnableTestCommands`), `p4e_render`, `p4e_rollover_now`, `p4e_safe_restart`, `p4e_migrate_save` y `p4e_give_*`.
 
-En conexión directa por IP, un cliente actualizado que ya estuviera autorizado responde al desafío del servidor (`P4E\x02`) durante el descubrimiento, antes de recibir la lista de personajes. El desafío caduca a los 30 segundos, está ligado a la sesión del host y solo admite una respuesta. El cliente demuestra la posesión de su clave privada asimétrica mediante firma digital ECDSA NIST P-256 sin transmitir secretos por el canal de juego; cambiar de IP no exige un nuevo emparejamiento. Tanto el servidor como el cliente deben tener esta versión. Los clientes antiguos reciben un rechazo seguro con aviso de versión. La aprobación de un dispositivo nuevo se gestiona fuera de banda (por mensaje directo en Discord vía Putre) validando su huella digital pública.
+En conexión directa por IP, un cliente actualizado que ya estuviera autorizado responde al desafío del servidor (`P4E\x02`) durante el descubrimiento, antes de recibir la lista de personajes. El desafío caduca a los 30 segundos, está ligado a la sesión del host y solo admite una respuesta. El cliente demuestra la posesión de su clave privada asimétrica mediante firma digital ECDSA NIST P-256 sin transmitir secretos por el canal de juego; cambiar de IP no exige un nuevo emparejamiento. Tanto el servidor como el cliente deben tener esta versión. Los clientes antiguos reciben un rechazo seguro con aviso de versión. La admisión de un dispositivo nuevo se realiza con su huella digital pública en Discord (`#pelican-gate` con Yuki, en 1 paso y con su `@usuario` de Discord como alias, o aprobación manual del propietario mediante `p4e_pair_approve`).
 
 Este desafío autentica la identidad del dispositivo y el acceso a la ranura de peón hasta la entrada al juego. El cifrado del tráfico UDP durante la partida queda fuera del alcance acordado.
 
@@ -385,7 +394,7 @@ Un comando no permitido o con argumentos no válidos devuelve `Ok: false` con el
 
 ### `GET /api/v1/host/render`
 
-Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desatendido (`AutoHostSaveName` configurado) el host deja de dibujar con el mundo cargado: la simulación sigue a 60 Hz, la red funciona igual y cada cliente dibuja lo suyo. Sin GPU, dibujar por CPU ocupa núcleos enteros aunque nadie mire la pantalla del host. Se dibuja igualmente en el título y la carga, con la pantalla de guardado abierta (`SaveGameMenu` no empieza a guardar hasta haberse dibujado) y mientras haya un préstamo de dibujado.
+Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desatendido (`AutoHostSaveName` configurado) el host deja de dibujar con el mundo cargado: la simulación sigue a 60 Hz, la red funciona igual y cada cliente dibuja lo suyo. Sin GPU, dibujar por CPU ocupa núcleos enteros aunque nadie mire la pantalla del host. Se dibuja igualmente en el título y la carga, con la pantalla de guardado o resumen de envíos abierta (`SaveGameMenu` no empieza a guardar hasta haberse dibujado, y `ShippingMenu` aloja su `SaveGameMenu` privado en el `outro`) y mientras haya un préstamo de dibujado.
 
 **Respuesta `200 OK` (`HostRenderStatusDto`):**
 ```json
@@ -398,7 +407,7 @@ Estado del **servidor sin dibujado** (`HeadlessRendering`). En un servidor desat
 }
 ```
 
-`Reason`: `Disabled` (opción desactivada), `Attended` (sin `AutoHostSaveName`: hay una persona de host), `WorldNotReady` (título o carga), `DrawRequiredMenu` (pantalla de guardado), `Lease` (préstamo vigente) o `Suppressed` (sin dibujar).
+`Reason`: `Disabled` (opción desactivada), `Attended` (sin `AutoHostSaveName`: hay una persona de host), `WorldNotReady` (título o carga), `DrawRequiredMenu` (pantalla de guardado o resumen de envíos con guardado privado), `Lease` (préstamo vigente) o `Suppressed` (sin dibujar).
 
 ### `POST /api/v1/host/render`
 
@@ -429,11 +438,11 @@ También: comando de consola `p4e_render [status] | <minutos> | off` (solicitant
 
 ### `GET /api/v1/host/probation`
 
-Devuelve el estado del protocolo de admisión de Putre (`MaxSlots` = 2, `UsedSlots`, `AvailableSlots`), tickets abiertos, dispositivos en observación conductual con sus métricas (tiempo conectado, bloqueos de `VisitorGuard`, chat, economía y rollovers) y la lista negra permanente (`Blacklist`).
+Devuelve el estado de admisión autónoma (`MaxSlots` = 2 huecos concurrentes en fase inicial `Observing` de 15 min, `UsedSlots`, `AvailableSlots`; al pasar a `Watching` de 2 h el hueco se libera), `Tickets` (vacío por compatibilidad), la lista de dispositivos en observación/vigilancia/graduación con sus métricas conductuales (tiempo conectado, bloqueos de `VisitorGuard`, chat, economía y rollovers) y la lista negra permanente (`Blacklist`).
 
 ### `GET /api/v1/host/health`
 
-Devuelve la instantánea atómica de salud del host (`HostHealthDto`), leída **directamente desde el hilo HTTP sin pasar por `MainThreadActionQueue`**, por lo que responde incluso si el hilo principal del juego está colgado o el servidor permanece en `Lockdown` sin partida cargada (ADR-0010).
+Devuelve la instantánea atómica de salud del host (`HostHealthDto`), leída **directamente desde el hilo HTTP sin pasar por `MainThreadActionQueue`**, por lo que responde incluso si el hilo principal del juego está colgado o el servidor permanece en `Lockdown` sin partida cargada (ADR-0013).
 
 **Respuesta `200 OK` (`HostHealthDto`):**
 ```json
@@ -459,7 +468,29 @@ Devuelve la instantánea atómica de salud del host (`HostHealthDto`), leída **
 
 ### `GET /api/v1/host/concurrency`
 
-Devuelve la configuración efectiva de concurrencia ampliada, los aforos y ocupación por mapa, y la última ventana de 10 s de telemetría (`HostConcurrencyStatusDto`: mensajes y bytes por tipo y receptor separando origen del host frente a reenvío, tráfico de transporte, mediana/p95/máximo del trabajo de tick, cadencia, sobrecoste de captura, recorrido de raíces, CPU, memoria y tiempos de entrada). Acepta opcionalmente `?instrumentation=on|off|reset` para controlar la captura en laboratorio.
+Lectura estrictamente sin efectos laterales que devuelve la configuración efectiva de concurrencia ampliada, los aforos efectivos y la ocupación por mapa (aislando los festivales del override ordinario del mapa anfitrión), la última ventana de 10 s de telemetría (`LatestWindow`: mensajes y bytes por tipo y receptor separando origen del host frente a reenvío, tráfico de transporte, mediana/p95/máximo del trabajo de tick, cadencia, sobrecoste de captura, recorrido de raíces, CPU, memoria y tiempos de entrada) y, opcionalmente mediante `?history=N` (acotado `0..180`), las últimas `N` ventanas cerradas (`History`).
+
+### `POST /api/v1/host/concurrency`
+
+Controla en caliente la captura de telemetría de concurrencia en el hilo principal del juego.
+
+**Cuerpo JSON (`HostConcurrencyControlRequestDto`):**
+```json
+{
+  "action": "on"
+}
+```
+Valores válidos para `action`: `"on"` (activa captura y parches), `"off"` (desactiva captura) o `"reset"` (reinicia contadores y ventanas). Cualquier otro valor responde `400 Bad Request` con `HostActionResultDto { "Ok": false }`.
+
+**Respuesta `200 OK` (`HostActionResultDto`):**
+```json
+{
+  "Ok": true,
+  "Message": "Instrumentación de concurrencia activada.",
+  "ExecutedOnThreadId": 1,
+  "EventId": null
+}
+```
 
 ---
 

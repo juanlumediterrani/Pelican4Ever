@@ -150,4 +150,191 @@ public class LocationCapacityLogicTests
             farmSlotCount: 16);
         Assert.False(bridgeExitDenied.Allowed);
     }
+
+    [Fact]
+    public void DoorSlotOverrides_ResolvesHomeBridgeDynamicallyForTransitRedirect()
+    {
+        string bridge1 = HostPlazaLayout.BridgeName(1);
+        string bridge2 = HostPlazaLayout.BridgeName(2);
+        var logic = new LocationCapacityLogic();
+        logic.Configure(
+            extendedConcurrency: true,
+            defaultLocationCapacity: 16,
+            overrides: new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                [bridge1] = 1,
+                [bridge2] = 1
+            });
+
+        var now = DateTimeOffset.UtcNow;
+
+        // Farm_01 remapeada a Bridge_2: Bridge_1 y Bridge_2 están en su trayecto de retorno a casa.
+        var fromTownOnBridge1 = logic.TryRequestEntry(
+            301L,
+            bridge1,
+            attemptId: 1,
+            currentLiveOccupantsInTarget: 5,
+            now,
+            LocationEntryOrigin.Voluntary,
+            currentLocationName: "Farm",
+            playerResidenceSlotId: "Pelican4Ever_Farm_01",
+            farmSlotCount: 16,
+            homePortalLocationName: bridge2);
+        Assert.True(fromTownOnBridge1.Allowed);
+        Assert.Equal(LocationEntryExemption.TransitBridgeToOwnResidence, fromTownOnBridge1.Exemption);
+        Assert.Equal("Pelican4Ever_Farm_01", fromTownOnBridge1.EffectiveTargetLocationName);
+
+        // Farm_05 remapeada a Farm: salir desde Farm hacia Bridge_1 NO es regreso a casa -> denegado.
+        var leavingFarmToBridge1 = logic.TryRequestEntry(
+            302L,
+            bridge1,
+            attemptId: 2,
+            currentLiveOccupantsInTarget: 5,
+            now,
+            LocationEntryOrigin.Voluntary,
+            currentLocationName: "Farm",
+            playerResidenceSlotId: "Pelican4Ever_Farm_05",
+            farmSlotCount: 16,
+            homePortalLocationName: "Farm");
+        Assert.False(leavingFarmToBridge1.Allowed);
+
+        // Farm_05 remapeada a Farm: regresar desde Bridge_2 hacia Bridge_1 lleno SÍ redirige directo a Farm_05.
+        var returningFromBridge2 = logic.TryRequestEntry(
+            302L,
+            bridge1,
+            attemptId: 3,
+            currentLiveOccupantsInTarget: 5,
+            now,
+            LocationEntryOrigin.Voluntary,
+            currentLocationName: bridge2,
+            playerResidenceSlotId: "Pelican4Ever_Farm_05",
+            farmSlotCount: 16,
+            homePortalLocationName: "Farm");
+        Assert.True(returningFromBridge2.Allowed);
+        Assert.Equal(LocationEntryExemption.TransitBridgeToOwnResidence, returningFromBridge2.Exemption);
+        Assert.Equal("Pelican4Ever_Farm_05", returningFromBridge2.EffectiveTargetLocationName);
+    }
+
+    [Fact]
+    public void FestivalCapacityIsolation_DoesNotInheritTownOverride_AndRespectsFestivalOverrides()
+    {
+        var logic = new LocationCapacityLogic();
+        logic.Configure(
+            extendedConcurrency: true,
+            defaultLocationCapacity: 16,
+            overrides: new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Town"] = 40
+            });
+
+        // Día normal Town=40, pero en festival activo vuelve a DefaultLocationCapacity (16).
+        Assert.Equal(40, logic.GetCapacityForLocation("Town"));
+        Assert.Equal(16, logic.GetCapacityForLocation("Town", activeFestivalId: "festival_spring13"));
+
+        var now = DateTimeOffset.UtcNow;
+        var deniedAtFestival = logic.TryRequestEntry(
+            401L,
+            "Town",
+            attemptId: 1,
+            currentLiveOccupantsInTarget: 16,
+            now,
+            activeFestivalId: "festival_spring13");
+        Assert.False(deniedAtFestival.Allowed);
+        Assert.Equal(16, deniedAtFestival.Capacity);
+
+        // Un override genérico "Festival" o específico "festival_spring13" sí gobierna al festival.
+        logic.Configure(
+            extendedConcurrency: true,
+            defaultLocationCapacity: 16,
+            overrides: new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Town"] = 40,
+                ["Festival"] = 20,
+                ["festival_spring13"] = 24
+            });
+        Assert.Equal(24, logic.GetCapacityForLocation("Town", activeFestivalId: "festival_spring13"));
+        Assert.Equal(20, logic.GetCapacityForLocation("Beach", activeFestivalId: "festival_summer11"));
+
+        var snapshot = logic.GetOccupancySnapshot(
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["Town"] = 18, ["Farm"] = 5 },
+            now,
+            activeFestivalLocationName: "Town",
+            activeFestivalId: "festival_spring13");
+        LocationOccupancyInfo townInfo = Assert.Single(snapshot, s => s.LocationName == "Town");
+        Assert.Equal(24, townInfo.Capacity);
+    }
+
+    [Fact]
+    public void GeneratedDungeonCapacityOverrides_FallbackToSkullCavernUndergroundMineAndVolcano()
+    {
+        var logic = new LocationCapacityLogic();
+        logic.Configure(
+            extendedConcurrency: true,
+            defaultLocationCapacity: 16,
+            overrides: new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["UndergroundMine"] = 10,
+                ["SkullCavern"] = 12,
+                ["VolcanoDungeon"] = 8,
+                ["UndergroundMine15"] = 6
+            });
+
+        Assert.Equal(6, logic.GetCapacityForLocation("UndergroundMine15"));
+        Assert.Equal(10, logic.GetCapacityForLocation("UndergroundMine45"));
+        Assert.Equal(12, logic.GetCapacityForLocation("UndergroundMine135"));
+        Assert.Equal(12, logic.GetCapacityForLocation("UndergroundMine125:2"));
+        Assert.Equal(8, logic.GetCapacityForLocation("VolcanoDungeon4"));
+
+        // Sin override de SkullCavern debe heredar UndergroundMine.
+        logic.Configure(
+            extendedConcurrency: true,
+            defaultLocationCapacity: 16,
+            overrides: new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["UndergroundMine"] = 11
+            });
+        Assert.Equal(11, logic.GetCapacityForLocation("UndergroundMine130"));
+    }
+
+    [Fact]
+    public void BuildingStructureReservation_RetainsInterestForParentRoot_AndDefaultTtlIsFifteenSeconds()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(15), LocationCapacityLogic.DefaultReservationTtl);
+
+        var logic = new LocationCapacityLogic();
+        logic.Configure(extendedConcurrency: true, defaultLocationCapacity: 16);
+        var now = DateTimeOffset.UtcNow;
+
+        var decision = logic.TryRequestEntry(
+            501L,
+            "Barn123",
+            attemptId: 9,
+            currentLiveOccupantsInTarget: 0,
+            now,
+            LocationEntryOrigin.Voluntary,
+            currentLocationName: "Pelican4Ever_Farm_01",
+            playerResidenceSlotId: "Pelican4Ever_Farm_02",
+            targetRootLocationName: "Pelican4Ever_Farm_01");
+
+        Assert.True(decision.Allowed);
+        Assert.True(decision.ReservedSlot);
+        Assert.Contains(501L, logic.GetPeersWithReservationForRoot("Pelican4Ever_Farm_01", now.AddSeconds(14)));
+        Assert.Contains(501L, logic.GetPeersWithReservationForResidence("Pelican4Ever_Farm_01", now.AddSeconds(14)));
+        Assert.DoesNotContain(501L, logic.GetPeersWithReservationForRoot("Pelican4Ever_Farm_01", now.AddSeconds(16)));
+    }
+
+    [Fact]
+    public void ResolveVanillaWarpTarget_ResolvesPassiveFestivalsPamTrailerAndClub()
+    {
+        var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Beach"] = "BeachNightMarket"
+        };
+
+        Assert.Equal("Trailer_Big", LocationCapacityLogic.ResolveVanillaWarpTarget("Trailer", hasPamHouseUpgrade: true, hasClubCard: false));
+        Assert.Equal("Trailer", LocationCapacityLogic.ResolveVanillaWarpTarget("Trailer", hasPamHouseUpgrade: false, hasClubCard: false));
+        Assert.Equal("SandyHouse", LocationCapacityLogic.ResolveVanillaWarpTarget("Club", hasPamHouseUpgrade: false, hasClubCard: false));
+        Assert.Equal("Club", LocationCapacityLogic.ResolveVanillaWarpTarget("Club", hasPamHouseUpgrade: false, hasClubCard: true));
+        Assert.Equal("BeachNightMarket", LocationCapacityLogic.ResolveVanillaWarpTarget("Beach", hasPamHouseUpgrade: false, hasClubCard: false, replacements));
+    }
 }

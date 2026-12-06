@@ -57,6 +57,9 @@ namespace Pelican4Ever.Modules
         private static bool isApplyingFoodBuffContext;
         private static bool isRestoringFoodBuffs;
         private static bool isInDayUpdate;
+
+        /// <summary>Entre DayEnding y DayStarted: el host abona los envíos de los vecinos desconectados.</summary>
+        private static bool isInRolloverPayout;
         private static int buffApplyNestDepth;
         private static int buffClearNestDepth;
 
@@ -82,6 +85,8 @@ namespace Pelican4Ever.Modules
 
             ctx.Helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
             ctx.Helper.Events.GameLoop.DayStarted += OnDayStarted;
+            ctx.Helper.Events.GameLoop.DayEnding += (_, _) => isInRolloverPayout = true;
+            ctx.Helper.Events.GameLoop.DayStarted += (_, _) => isInRolloverPayout = false;
             ctx.Helper.Events.GameLoop.OneSecondUpdateTicked += OnOneSecondUpdateTicked;
             ctx.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
             {
@@ -91,6 +96,7 @@ namespace Pelican4Ever.Modules
                 isApplyingFoodBuffContext = false;
                 isRestoringFoodBuffs = false;
                 isInDayUpdate = false;
+                isInRolloverPayout = false;
                 buffApplyNestDepth = 0;
                 buffClearNestDepth = 0;
                 syncedPriceRules = null;
@@ -464,6 +470,30 @@ namespace Pelican4Ever.Modules
                     new[] { typeof(string[]), typeof(Farmer), typeof(xTile.Dimensions.Location) }),
                 transpiler: elevatorTranspiler);
 
+            // Vanilla muestra en la ficha del jugador datos de equipo: el piso de mina más profundo
+            // (MineShaft.lowestLevelReached, de netWorldState) y las ganancias totales (FarmerTeam.totalMoneyEarned).
+            // Con residencias y carteras individuales cada vecino debe ver los suyos.
+            context.Patch(
+                "SkillsPage.draw.PersonalMineLevel",
+                Name,
+                PatchCriticality.Experience,
+                AccessTools.Method(typeof(SkillsPage), nameof(SkillsPage.draw), new[] { typeof(SpriteBatch) }),
+                transpiler: new HarmonyMethod(typeof(EconomyModule), nameof(Transpiler_PersonalMineLevelDisplay)));
+            context.Patch(
+                "InventoryPage.draw.PersonalEarnings",
+                Name,
+                PatchCriticality.Experience,
+                AccessTools.Method(typeof(InventoryPage), nameof(InventoryPage.draw), new[] { typeof(SpriteBatch) }),
+                transpiler: new HarmonyMethod(typeof(EconomyModule), nameof(Transpiler_PersonalEarningsDisplay)));
+            // Vanilla solo suma stats.IndividualMoneyEarned en Farmer.Money del propio jugador; los envíos de un
+            // vecino desconectado se abonan en el rollover (02:00) con AddIndividualMoney y no contarían.
+            context.Patch(
+                "FarmerTeam.AddIndividualMoney.OfflineEarnings",
+                Name,
+                PatchCriticality.Experience,
+                AccessTools.Method(typeof(FarmerTeam), nameof(FarmerTeam.AddIndividualMoney)),
+                postfix: new HarmonyMethod(typeof(EconomyModule), nameof(Postfix_AddIndividualMoney_OfflineEarnings)));
+
             // Parche en Object.sellToStorePrice para multiplicadores agrícolas y artesanales
             context.Patch(
                 "Object.sellToStorePrice",
@@ -530,6 +560,65 @@ namespace Pelican4Ever.Modules
         public static int GetPersonalElevatorLevel()
         {
             return MineProgressLogic.ElevatorLevel(Game1.player.deepestMineLevel, Game1.netWorldState.Value.LowestMineLevelForOrder);
+        }
+
+        public static IEnumerable<CodeInstruction> Transpiler_PersonalMineLevelDisplay(IEnumerable<CodeInstruction> instructions) =>
+            ReplaceCalls(
+                instructions,
+                AccessTools.PropertyGetter(typeof(MineShaft), nameof(MineShaft.lowestLevelReached)),
+                AccessTools.Method(typeof(EconomyModule), nameof(GetPersonalDeepestMineLevel)),
+                "piso más profundo de la mina en SkillsPage");
+
+        public static IEnumerable<CodeInstruction> Transpiler_PersonalEarningsDisplay(IEnumerable<CodeInstruction> instructions) =>
+            ReplaceCalls(
+                instructions,
+                AccessTools.PropertyGetter(typeof(Farmer), nameof(Farmer.totalMoneyEarned)),
+                AccessTools.Method(typeof(EconomyModule), nameof(GetDisplayedMoneyEarned)),
+                "ganancias totales en InventoryPage");
+
+        /// <summary>Piso más profundo alcanzado por el jugador local (incluye Caverna Calavera, &gt;120).</summary>
+        public static int GetPersonalDeepestMineLevel() => Math.Max(0, Game1.player.deepestMineLevel);
+
+        /// <summary>
+        /// Con carteras individuales, lo ganado por el propio jugador (<c>stats.IndividualMoneyEarned</c>, que vanilla
+        /// acumula en <c>Farmer.Money</c>); con cartera compartida, el total del equipo como en vanilla.
+        /// </summary>
+        public static uint GetDisplayedMoneyEarned(Farmer farmer) =>
+            farmer.useSeparateWallets ? farmer.stats.IndividualMoneyEarned : farmer.totalMoneyEarned;
+
+        public static void Postfix_AddIndividualMoney_OfflineEarnings(FarmerTeam __instance, Farmer who, int value)
+        {
+            if (!isInRolloverPayout || value <= 0 || who == null || !Context.IsMainPlayer ||
+                !__instance.useSeparateWallets.Value || who.IsMainPlayer || who.isUnclaimedFarmhand ||
+                Game1.otherFarmers.ContainsKey(who.UniqueMultiplayerID))
+            {
+                return;
+            }
+
+            // El Farmer de un vecino desconectado pertenece al host, que lo guarda y se lo entrega al reconectar.
+            // Se usa Stats.Set y no el setter de IndividualMoneyEarned, que anunciaría el hito con el nombre del host.
+            const string key = "individualMoneyEarned";
+            who.stats.Set(key, who.stats.Get(key) + (uint)value);
+        }
+
+        private static IEnumerable<CodeInstruction> ReplaceCalls(
+            IEnumerable<CodeInstruction> instructions, MethodInfo target, MethodInfo replacement, string what)
+        {
+            var result = new List<CodeInstruction>();
+            int replacements = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(target))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = replacement;
+                    replacements++;
+                }
+                result.Add(instruction);
+            }
+            if (replacements == 0)
+                throw new InvalidOperationException($"No se encontró la consulta de {what}.");
+            return result;
         }
 
         public static void Prefix_DoneEating(Farmer __instance)

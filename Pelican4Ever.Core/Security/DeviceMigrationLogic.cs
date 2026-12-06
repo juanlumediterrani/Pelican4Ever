@@ -77,9 +77,8 @@ namespace Pelican4Ever.Core.Security
                     {
                         SchemaVersion = PairingSidecarFile.CurrentSchemaVersion,
                         AuthorizedDevices = new Dictionary<string, AuthorizedDevice>(state.AuthorizedDevices ?? new(), StringComparer.OrdinalIgnoreCase),
-                        PendingEnrollments = new Dictionary<string, DeviceEnrollmentRequest>(state.PendingEnrollments ?? new(), StringComparer.OrdinalIgnoreCase),
                         AuthorizedClients = new Dictionary<string, AuthorizedClient>(state.AuthorizedClients ?? new(), StringComparer.Ordinal),
-                        PairingInvites = new List<PairingInvite>(state.PairingInvites ?? new())
+                        Blacklist = new List<BlacklistEntry>(state.Blacklist ?? new())
                     };
                     string json = JsonSerializer.Serialize(sidecar, new JsonSerializerOptions { WriteIndented = true });
                     contentBytes = System.Text.Encoding.UTF8.GetBytes(json);
@@ -235,34 +234,6 @@ namespace Pelican4Ever.Core.Security
                     }
                 }
 
-                // Restaurar solicitudes pendientes
-                targetState.PendingEnrollments = new Dictionary<string, DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
-                if (backup.PendingEnrollments != null)
-                {
-                    DateTimeOffset now = DateTimeOffset.UtcNow;
-                    foreach (var (fp, enroll) in backup.PendingEnrollments)
-                    {
-                        if (enroll != null && !enroll.IsExpired(now) && !string.IsNullOrWhiteSpace(fp))
-                        {
-                            targetState.PendingEnrollments[fp.Trim()] = enroll;
-                        }
-                    }
-                }
-
-                // Restaurar invitaciones activas
-                targetState.PairingInvites = new List<PairingInvite>();
-                if (backup.PairingInvites != null)
-                {
-                    DateTimeOffset now = DateTimeOffset.UtcNow;
-                    foreach (var inv in backup.PairingInvites)
-                    {
-                        if (inv != null && !inv.IsExpired(now))
-                        {
-                            targetState.PairingInvites.Add(inv);
-                        }
-                    }
-                }
-
                 // Los tokens legados (AuthorizedClients) en el respaldo no se restauran como accesos válidos
                 // para evitar reactivar credenciales que ya habían sido comprometidas o migradas
                 targetState.AuthorizedClients = new Dictionary<string, AuthorizedClient>(StringComparer.Ordinal);
@@ -279,7 +250,7 @@ namespace Pelican4Ever.Core.Security
 
         /// <summary>
         /// Ejecuta la migración explícita de un peón existente al nuevo dispositivo autenticado asimétricamente.
-        /// Requiere prueba de posesión previa (solicitud en PendingEnrollments o dispositivo con clave SPKI válida).
+        /// Requiere prueba de posesión previa (dispositivo con clave SPKI válida u observación ECDSA reciente).
         /// Poseer solo el token legado no autoriza la migración.
         /// Preserva íntegramente UniqueMultiplayerID, residencia, inventario y progreso del peón.
         /// Retira la credencial legada para impedir reutilizaciones no autorizadas.
@@ -291,7 +262,8 @@ namespace Pelican4Ever.Core.Security
             DateTimeOffset nowUtc,
             out AuthorizedDevice? authorizedDevice,
             out PlayerRecord? targetPlayer,
-            out string message)
+            out string message,
+            IReadOnlyCollection<UnpairedHandshakeObservation>? recentObservations = null)
         {
             authorizedDevice = null;
             targetPlayer = null;
@@ -323,55 +295,80 @@ namespace Pelican4Ever.Core.Security
             }
 
             // 2. Localizar el dispositivo y comprobar la prueba criptográfica de posesión
-            // El dispositivo DEBE provenir de una solicitud pendiente (con desafío firmado verificado)
-            // o de un dispositivo ya registrado con clave pública SPKI válida.
+            // El dispositivo DEBE provenir de AuthorizedDevices o de una observación ECDSA reciente verificada.
             string publicKeyBase64;
             string fingerprint;
             string alias;
             string? remoteIp = null;
-            string? inviteCode = null;
+            string? discordUserId = null;
 
-            state.PendingEnrollments ??= new Dictionary<string, DeviceEnrollmentRequest>(StringComparer.OrdinalIgnoreCase);
             state.AuthorizedDevices ??= new Dictionary<string, AuthorizedDevice>(StringComparer.OrdinalIgnoreCase);
 
-            DeviceEnrollmentRequest? pending = DeviceEnrollmentLogic.FindPendingEnrollment(state, cleanDevice);
-            if (pending != null)
+            // Buscar si ya existía en AuthorizedDevices
+            AuthorizedDevice? existingDev = state.AuthorizedDevices.Values.FirstOrDefault(d =>
+                d != null && (
+                    string.Equals(d.Fingerprint, cleanDevice, StringComparison.OrdinalIgnoreCase) ||
+                    (cleanDevice.Length >= 8 && d.Fingerprint.StartsWith(cleanDevice, StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(d.Alias, cleanDevice, StringComparison.OrdinalIgnoreCase)));
+
+            if (existingDev != null)
             {
-                if (pending.IsExpired(nowUtc))
+                publicKeyBase64 = existingDev.PublicKeyBase64;
+                fingerprint = existingDev.Fingerprint;
+                alias = !string.IsNullOrWhiteSpace(existingDev.Alias)
+                    ? existingDev.Alias
+                    : (!string.IsNullOrWhiteSpace(targetPlayer.DiscordAlias) ? targetPlayer.DiscordAlias : targetPlayer.PlayerName);
+                remoteIp = existingDev.LastSeenIp;
+                discordUserId = !string.IsNullOrWhiteSpace(existingDev.DiscordUserId)
+                    ? existingDev.DiscordUserId
+                    : targetPlayer.DiscordUserId;
+            }
+            else if (recentObservations != null)
+            {
+                List<UnpairedHandshakeObservation> matches = recentObservations
+                    .Where(o =>
+                        o != null &&
+                        (nowUtc - o.ObservedAtUtc) <= ProbationAndBlacklistLogic.UnpairedObservationTtl &&
+                        (string.Equals(o.Fingerprint, cleanDevice, StringComparison.OrdinalIgnoreCase) ||
+                         (cleanDevice.Length >= 8 && o.Fingerprint.StartsWith(cleanDevice, StringComparison.OrdinalIgnoreCase))))
+                    .GroupBy(o => o.Fingerprint, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.OrderByDescending(x => x.ObservedAtUtc).First())
+                    .ToList();
+
+                if (matches.Count > 1)
                 {
-                    state.PendingEnrollments.Remove(pending.Fingerprint);
-                    message = $"La solicitud de alta del dispositivo '{pending.Alias}' ha caducado. El jugador debe iniciar conexión de nuevo.";
+                    message = $"El prefijo '{cleanDevice}' coincide con varios dispositivos recientes; especifica más caracteres.";
                     return false;
                 }
 
-                publicKeyBase64 = pending.PublicKeyBase64;
-                fingerprint = pending.Fingerprint;
-                alias = !string.IsNullOrWhiteSpace(pending.Alias) ? pending.Alias : targetPlayer.PlayerName;
-                remoteIp = pending.RemoteIp;
-                inviteCode = pending.InviteCode;
-            }
-            else
-            {
-                // Buscar si ya existía en AuthorizedDevices
-                AuthorizedDevice? existingDev = state.AuthorizedDevices.Values.FirstOrDefault(d =>
-                    d != null && (
-                        string.Equals(d.Fingerprint, cleanDevice, StringComparison.OrdinalIgnoreCase) ||
-                        (cleanDevice.Length >= 8 && d.Fingerprint.StartsWith(cleanDevice, StringComparison.OrdinalIgnoreCase)) ||
-                        string.Equals(d.Alias, cleanDevice, StringComparison.OrdinalIgnoreCase)));
-
-                if (existingDev != null)
+                if (matches.Count == 1)
                 {
-                    publicKeyBase64 = existingDev.PublicKeyBase64;
-                    fingerprint = existingDev.Fingerprint;
-                    alias = existingDev.Alias;
-                    remoteIp = existingDev.LastSeenIp;
+                    UnpairedHandshakeObservation match = matches[0];
+                    if (ProbationAndBlacklistLogic.IsBlacklisted(state, match.Fingerprint, targetPlayer.DiscordUserId, out BlacklistEntry? bl))
+                    {
+                        message = $"El dispositivo está en lista negra ({bl?.Reason ?? "sin motivo"}).";
+                        return false;
+                    }
+
+                    publicKeyBase64 = match.PublicKeyBase64;
+                    fingerprint = match.Fingerprint;
+                    alias = !string.IsNullOrWhiteSpace(targetPlayer.DiscordAlias)
+                        ? targetPlayer.DiscordAlias
+                        : targetPlayer.PlayerName;
+                    remoteIp = match.RemoteIp;
+                    discordUserId = targetPlayer.DiscordUserId;
                 }
                 else
                 {
-                    // La posesión del token legado no autoriza la migración
                     message = $"El dispositivo '{cleanDevice}' no ha completado el desafío criptográfico de conexión. Poseer el token anterior no es suficiente para migrar.";
                     return false;
                 }
+            }
+            else
+            {
+                // La posesión del token legado no autoriza la migración
+                message = $"El dispositivo '{cleanDevice}' no ha completado el desafío criptográfico de conexión. Poseer el token anterior no es suficiente para migrar.";
+                return false;
             }
 
             // 3. Idempotencia: si ya estaba migrado exactamente a este peón y dispositivo
@@ -381,6 +378,10 @@ namespace Pelican4Ever.Core.Security
                 alreadyMigrated.BoundPlayerId == targetPlayer.UniqueMultiplayerID &&
                 alreadyMigrated.Status == DeviceStatus.Active)
             {
+                if (!string.IsNullOrWhiteSpace(alreadyMigrated.DiscordUserId))
+                    targetPlayer.DiscordUserId = alreadyMigrated.DiscordUserId;
+                if (!string.IsNullOrWhiteSpace(alreadyMigrated.Alias))
+                    targetPlayer.DiscordAlias = alreadyMigrated.Alias;
                 authorizedDevice = alreadyMigrated;
                 message = $"El personaje '{targetPlayer.PlayerName}' ({targetPlayer.UniqueMultiplayerID}) ya está vinculado al dispositivo '{alreadyMigrated.Alias}'.";
                 return true;
@@ -414,22 +415,14 @@ namespace Pelican4Ever.Core.Security
                 alias,
                 targetPlayer.UniqueMultiplayerID,
                 remoteIp,
-                nowUtc);
+                nowUtc,
+                discordUserId);
 
             // 6. Actualizar OwnerToken del PlayerRecord a la huella digital pública del dispositivo
             targetPlayer.OwnerToken = fingerprint;
-
-            // 7. Consumir la solicitud de alta pendiente y la invitación de un solo uso si aplicaba
-            if (pending != null)
-            {
-                state.PendingEnrollments.Remove(pending.Fingerprint);
-                if (state.PairingInvites != null && !string.IsNullOrEmpty(inviteCode))
-                {
-                    state.PairingInvites.RemoveAll(i =>
-                        string.Equals(i.Code, inviteCode, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(i.Alias, pending.Alias, StringComparison.OrdinalIgnoreCase));
-                }
-            }
+            targetPlayer.DiscordAlias = authorizedDevice.Alias;
+            if (!string.IsNullOrWhiteSpace(authorizedDevice.DiscordUserId))
+                targetPlayer.DiscordUserId = authorizedDevice.DiscordUserId;
 
             string shortFp = fingerprint.Length >= 12 ? fingerprint[..12] : fingerprint;
             message = $"¡Migración exitosa! Personaje '{targetPlayer.PlayerName}' ({targetPlayer.UniqueMultiplayerID}) vinculado a dispositivo '{authorizedDevice.Alias}' (huella: {shortFp}...). Credenciales legadas retiradas.";

@@ -86,6 +86,26 @@ namespace Pelican4Ever.Core.Admin
         public int PendingMarketGold { get; set; }
         public bool IsClaimed { get; set; }
         public string? OwnerTokenMasked { get; set; }
+        public string DiscordUserId { get; set; } = string.Empty;
+        public string DiscordAlias { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Instantánea nativa del granjero anfitrión (<c>Game1.MasterPlayer</c>) para <c>GET /api/v1/host/players</c>.
+    /// Permite vincular la identidad observada en el puente local con el <c>PlayerRecord</c> persistido en Pelican,
+    /// incluso antes de que exista registro previo de descanso.
+    /// </summary>
+    public sealed class HostNativePlayerDto
+    {
+        public long PlayerId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool IsOnline { get; set; }
+        public string LocationName { get; set; } = string.Empty;
+        public int TileX { get; set; }
+        public int TileY { get; set; }
+        public bool IsRegistered { get; set; }
+        public string? SleepState { get; set; }
+        public int? RestedOnGameDay { get; set; }
     }
 
     /// <summary>
@@ -96,6 +116,69 @@ namespace Pelican4Ever.Core.Admin
         public int TotalOnline { get; set; }
         public int TotalRegistered { get; set; }
         public List<HostPlayerDetailDto> Players { get; set; } = new();
+        public HostNativePlayerDto? NativeHost { get; set; }
+
+        /// <summary>
+        /// Construye la instantánea <see cref="NativeHost"/> coherente con <see cref="Players"/> cuando el mundo
+        /// está cargado y existe <c>Game1.MasterPlayer</c>. Si el anfitrión ya figura en <see cref="Players"/>,
+        /// reutiliza exactamente su registro; si aún no tiene <c>PlayerRecord</c>, publica sus datos nativos con
+        /// <c>IsRegistered = false</c> y descanso nulo.
+        /// </summary>
+        public static HostNativePlayerDto? BuildNativeHost(
+            bool worldReady,
+            long masterPlayerId,
+            string? masterName,
+            bool masterOnline,
+            string? masterLocationName,
+            int masterTileX,
+            int masterTileY,
+            IReadOnlyList<HostPlayerDetailDto> players)
+        {
+            if (!worldReady || masterPlayerId == 0)
+                return null;
+
+            HostPlayerDetailDto? registered = null;
+            if (players != null)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    if (players[i].PlayerId == masterPlayerId)
+                    {
+                        registered = players[i];
+                        break;
+                    }
+                }
+            }
+
+            if (registered != null)
+            {
+                return new HostNativePlayerDto
+                {
+                    PlayerId = registered.PlayerId,
+                    Name = registered.Name,
+                    IsOnline = registered.IsOnline,
+                    LocationName = registered.LocationName,
+                    TileX = registered.TileX,
+                    TileY = registered.TileY,
+                    IsRegistered = true,
+                    SleepState = registered.SleepState,
+                    RestedOnGameDay = registered.RestedOnGameDay
+                };
+            }
+
+            return new HostNativePlayerDto
+            {
+                PlayerId = masterPlayerId,
+                Name = masterName ?? string.Empty,
+                IsOnline = masterOnline,
+                LocationName = masterOnline ? (masterLocationName ?? string.Empty) : string.Empty,
+                TileX = masterOnline ? masterTileX : 0,
+                TileY = masterOnline ? masterTileY : 0,
+                IsRegistered = false,
+                SleepState = null,
+                RestedOnGameDay = null
+            };
+        }
     }
 
     /// <summary>
@@ -294,7 +377,7 @@ namespace Pelican4Ever.Core.Admin
         public long? EventId { get; set; }
     }
 
-    /// <summary>Ticket activo en el protocolo de admisión de Putre.</summary>
+    /// <summary>Entrada de ticket heredada (siempre vacía tras consolidar admisión directa en #pelican-gate).</summary>
     public sealed class HostProbationTicketDto
     {
         public string DiscordUserId { get; set; } = string.Empty;
@@ -303,7 +386,7 @@ namespace Pelican4Ever.Core.Admin
         public string ExpiresAtUtc { get; set; } = string.Empty;
     }
 
-    /// <summary>Estado conductual y de observación de un jugador admitido por Putre.</summary>
+    /// <summary>Estado conductual y de observación de un jugador admitido por #pelican-gate.</summary>
     public sealed class HostProbationDeviceDto
     {
         public string Fingerprint { get; set; } = string.Empty;
@@ -395,9 +478,11 @@ namespace Pelican4Ever.Core.Admin
         public string SmapiVersion { get; set; } = string.Empty;
         public string ModVersion { get; set; } = string.Empty;
         public double UptimeSeconds { get; set; }
+        public bool BlockingEventActive { get; set; }
+        public string? ActiveMenuName { get; set; }
     }
 
-    /// <summary>Ocupación y aforo efectivo de una ubicación (TASK-2601 / TASK-2605).</summary>
+    /// <summary>Ocupación y aforo efectivo de una ubicación (ADR-0011, TASK-3001 / TASK-3005).</summary>
     public sealed class HostConcurrencyLocationDto
     {
         public string LocationName { get; set; } = string.Empty;
@@ -406,9 +491,16 @@ namespace Pelican4Ever.Core.Admin
         public int Capacity { get; set; }
     }
 
+    /// <summary>Petición de control para <c>POST /api/v1/host/concurrency</c> (ADR-0011).</summary>
+    public sealed class HostConcurrencyControlRequestDto
+    {
+        /// <summary>Acción solicitada: <c>on</c>, <c>off</c> o <c>reset</c>.</summary>
+        public string Action { get; set; } = string.Empty;
+    }
+
     /// <summary>
-    /// Estado de concurrencia ampliada, aforos por mapa y última ventana de 10 s de telemetría
-    /// (<c>GET /api/v1/host/concurrency</c>, TASK-2601 / TASK-2603 / TASK-2605).
+    /// Estado de concurrencia ampliada, aforos por mapa y ventanas de 10 s de telemetría
+    /// (<c>GET /api/v1/host/concurrency</c>, ADR-0011).
     /// </summary>
     public sealed class HostConcurrencyStatusDto
     {
@@ -421,6 +513,7 @@ namespace Pelican4Ever.Core.Admin
         public bool InstrumentationEnabled { get; set; }
         public List<HostConcurrencyLocationDto> Locations { get; set; } = new();
         public ConcurrencyWindowSnapshot LatestWindow { get; set; } = new();
+        public List<ConcurrencyWindowSnapshot> History { get; set; } = new();
     }
 
     /// <summary>
@@ -462,10 +555,11 @@ namespace Pelican4Ever.Core.Admin
             new("GET",  "/api/v1/host/commands",          MutatesGameState: false, "Lista cerrada de comandos de consola de Pelican que se pueden ejecutar a distancia, con su riesgo."),
             new("POST", "/api/v1/host/command",           MutatesGameState: true,  "Ejecuta un comando de consola de la lista de permitidos y devuelve lo que escribe en el registro."),
             new("GET",  "/api/v1/host/render",            MutatesGameState: false, "Estado del dibujado del host (servidor sin dibujado) y préstamos vigentes."),
-            new("POST", "/api/v1/host/render",            MutatesGameState: false, "Pide o retira un préstamo de dibujado con caducidad (Voyager, Putre, diagnóstico)."),
-            new("GET",  "/api/v1/host/probation",         MutatesGameState: false, "Cupo de admisión de Putre (2 máximo), tickets, jugadores en observación conductual y lista negra."),
+            new("POST", "/api/v1/host/render",            MutatesGameState: false, "Pide o retira un préstamo de dibujado con caducidad (Voyager, Yuki, diagnóstico)."),
+            new("GET",  "/api/v1/host/probation",         MutatesGameState: false, "Cupo de admisión autónoma (2 en observación inicial máximo), jugadores en observación/vigilancia conductual y lista negra."),
             new("GET",  "/api/v1/host/health",            MutatesGameState: false, "Salud atómica del host fuera del hilo del juego (Lockdown/Degraded/Ok, parches, versiones y latido de tick)."),
-            new("GET",  "/api/v1/host/concurrency",       MutatesGameState: false, "Estado de concurrencia ampliada, aforos y ocupación por mapa, y ventana de 10 s de telemetría de red y tick (TASK-2601 / TASK-2603 / TASK-2605).")
+            new("GET",  "/api/v1/host/concurrency",       MutatesGameState: false, "Estado de concurrencia ampliada, aforos y ocupación por mapa, y ventanas de 10 s de telemetría de red y tick (?history=N opcional, ADR-0011)."),
+            new("POST", "/api/v1/host/concurrency",       MutatesGameState: false, "Activa, desactiva o reinicia la captura de instrumentación de concurrencia (action: on|off|reset, ADR-0011).")
         };
 
         /// <summary>

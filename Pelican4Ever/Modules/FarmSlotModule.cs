@@ -39,7 +39,7 @@ namespace Pelican4Ever.Modules
     /// Gestiona los huecos de granja (Pelican4Ever_Farm_01..16), selección de plantillas de mapa (TASK-602),
     /// culling dinámico de red para granjas inactivas (TASK-603) y las puertas de acceso residenciales (TASK-601).
     /// </summary>
-    public sealed class FarmSlotModule : IModule
+    public sealed partial class FarmSlotModule : IModule
     {
         private static ModContext? context;
         private static bool welcomeNotified;
@@ -59,100 +59,11 @@ namespace Pelican4Ever.Modules
         private static string slotDataSignature = string.Empty;
         public static List<DoorModel> RegisteredDoors { get; private set; } = new();
 
-        /// <summary>Motor de aforo por mapa y reservas previas al fundido (ADR-0011, TASK-2605).</summary>
-        public static readonly LocationCapacityLogic LocationCapacity = new();
+        /// <summary>Catálogo tal como viene en <c>doors.json</c>, antes de aplicar <c>DoorSlotOverrides</c>.</summary>
+        private static List<DoorModel> catalogDoors = new();
 
-        /// <summary>Seguimiento por receptor de copias completas y deltas para raíces residenciales (ADR-0011, TASK-2606).</summary>
-        public static readonly ResidenceRootSyncTracker ResidenceSyncTracker = new();
-
-        private static bool hostSyncedExtendedConcurrency;
-        private static int hostDefaultLocationCapacity = ServerConfig.DefaultMapCapacity;
-        private static readonly Dictionary<string, int> hostLocationCapacityOverrides = new(StringComparer.OrdinalIgnoreCase);
-        private static bool extendedConcurrencyServerPatchesApplied;
-        private static bool extendedConcurrencyClientPatchesApplied;
-
-        private sealed class PendingWarpAuthState
-        {
-            public long AttemptId;
-            public string TargetLocation = string.Empty;
-            public bool IsStructure;
-            public int TileX;
-            public int TileY;
-            public int FacingDirection;
-            public LocationEntryOrigin Origin;
-            public long SentAtMs;
-        }
-
-        private sealed class ForcedEntryOriginScope : IDisposable
-        {
-            private bool disposed;
-
-            public void Dispose()
-            {
-                if (disposed)
-                    return;
-                disposed = true;
-                if (forcedEntryOriginStack.Count > 0)
-                    forcedEntryOriginStack.Pop();
-            }
-        }
-
-        private static PendingWarpAuthState? pendingClientWarpAuth;
-        private static long nextWarpAttemptId;
-        private static long approvedWarpAttemptId;
-        private static string? approvedEffectiveTarget;
-        private static string? deniedWarpTarget;
-        private static int deniedWarpCooldownTicks;
-        private static readonly Dictionary<string, LocationOccupancyEntryDto> replicatedLocationOccupancy = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<long, string> lastObservedPlayerRoots = new();
-        private static readonly Dictionary<long, string> lastObservedPlayerLocations = new();
-        private static readonly Stack<LocationEntryOrigin> forcedEntryOriginStack = new();
-        private static int inReadActiveLocationDepth;
-        private static int lastOccupancySyncTick;
-        private static string lastOccupancySyncSignature = string.Empty;
-        private static MethodInfo? gameServerSendLocationMethod;
-        private static FieldInfo? game1MultiplayerField;
-
-        public static IDisposable BeginForcedEntryOrigin(LocationEntryOrigin origin)
-        {
-            forcedEntryOriginStack.Push(origin);
-            return new ForcedEntryOriginScope();
-        }
-
-        private static LocationEntryOrigin CurrentEntryOrigin()
-        {
-            return forcedEntryOriginStack.Count > 0
-                ? forcedEntryOriginStack.Peek()
-                : LocationEntryOrigin.Voluntary;
-        }
-
-        private static bool IsExtendedConcurrencyActive()
-        {
-            if (context == null)
-                return false;
-            return Context.IsMainPlayer ? context.Config.ExtendedConcurrency : hostSyncedExtendedConcurrency;
-        }
-
-        private static void ConfigureLocationCapacity()
-        {
-            if (context == null)
-                return;
-
-            if (Context.IsMainPlayer)
-            {
-                LocationCapacity.Configure(
-                    context.Config.ExtendedConcurrency,
-                    context.Config.DefaultLocationCapacity,
-                    context.Config.LocationCapacityOverrides);
-            }
-            else
-            {
-                LocationCapacity.Configure(
-                    hostSyncedExtendedConcurrency,
-                    hostDefaultLocationCapacity,
-                    hostLocationCapacityOverrides);
-            }
-        }
+        /// <summary>Firma de la reasignación aplicada a <see cref="RegisteredDoors"/> (vacía = catálogo original).</summary>
+        private static string appliedOverridesSignature = string.Empty;
 
         public string Name => "FarmSlot";
 
@@ -207,36 +118,13 @@ namespace Pelican4Ever.Modules
                 try
                 {
                     var rawDoors = context.Helper.Data.ReadJsonFile<List<DoorModel>>("assets/doors.json") ?? new();
-                    var validDoors = new List<DoorModel>();
-                    var seenDoorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    var seenSlotIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var validDoors = FilterValidDoors(rawDoors, (doorId, err) =>
+                        context.Monitor.Log($"[FarmSlotModule] Error en puerta '{doorId}': {err}", LogLevel.Error));
 
-                    foreach (var door in rawDoors)
-                    {
-                        var spec = door.ToDoorSpec();
-                        var errors = new List<string>(DoorCatalogValidator.ValidateOne(spec, HostPlazaLayout.MaxFarmSlotCount));
-
-                        if (!string.IsNullOrWhiteSpace(door.DoorId) && !seenDoorIds.Add(door.DoorId))
-                            errors.Add($"DoorId duplicado: '{door.DoorId}'.");
-
-                        if (!string.IsNullOrWhiteSpace(door.DefaultSlotId) && !seenSlotIds.Add(door.DefaultSlotId))
-                            errors.Add($"DefaultSlotId duplicado: '{door.DefaultSlotId}'.");
-
-                        if (errors.Count > 0)
-                        {
-                            foreach (string err in errors)
-                            {
-                                context.Monitor.Log($"[FarmSlotModule] Error en puerta '{door.DoorId}': {err}", LogLevel.Error);
-                            }
-                        }
-                        else
-                        {
-                            validDoors.Add(door);
-                        }
-                    }
-
+                    catalogDoors = validDoors;
                     RegisteredDoors = validDoors;
                     context.Monitor.Log($"[FarmSlotModule] {RegisteredDoors.Count} residencias/puertas válidas cargadas desde assets/doors.json.", LogLevel.Info);
+                    ApplyDoorSlotOverrides(context.Config.DoorSlotOverrides);
                 }
                 catch (Exception ex)
                 {
@@ -247,6 +135,41 @@ namespace Pelican4Ever.Modules
             {
                 context.Monitor.Log($"[FarmSlotModule] No se encontró {doorPath}.", LogLevel.Warn);
             }
+        }
+
+        /// <summary>
+        /// Filtra el catálogo de <c>assets/doors.json</c> con <see cref="DoorCatalogValidator"/> y descarta
+        /// identificadores de puerta o parcela duplicados. Compartido con <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static List<DoorModel> FilterValidDoors(IEnumerable<DoorModel> rawDoors, Action<string, string> onError)
+        {
+            var validDoors = new List<DoorModel>();
+            var seenDoorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenSlotIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var door in rawDoors)
+            {
+                var spec = door.ToDoorSpec();
+                var errors = new List<string>(DoorCatalogValidator.ValidateOne(spec, HostPlazaLayout.MaxFarmSlotCount));
+
+                if (!string.IsNullOrWhiteSpace(door.DoorId) && !seenDoorIds.Add(door.DoorId))
+                    errors.Add($"DoorId duplicado: '{door.DoorId}'.");
+
+                if (!string.IsNullOrWhiteSpace(door.DefaultSlotId) && !seenSlotIds.Add(door.DefaultSlotId))
+                    errors.Add($"DefaultSlotId duplicado: '{door.DefaultSlotId}'.");
+
+                if (errors.Count > 0)
+                {
+                    foreach (string err in errors)
+                        onError(door.DoorId, err);
+                }
+                else
+                {
+                    validDoors.Add(door);
+                }
+            }
+
+            return validDoors;
         }
 
         /// <summary>Etiqueta de ubicación para menús: la granja del host usa el nombre real de su granja ("Nombre Farm").</summary>
@@ -312,6 +235,19 @@ namespace Pelican4Ever.Modules
                             Type = "StardewValley.Locations.FarmCave, Stardew Valley",
                             AlwaysActive = true
                         };
+                    }
+
+                    // Adaptación interna a Nature In The Valley (absorbe Pelican4Ever.NITVCompat sin pack hermano).
+                    if (context?.Helper.ModRegistry.IsLoaded("Nature.NatureInTheValley") == true)
+                    {
+                        foreach (var locEntry in FarmTemplateCatalog.VanillaNitvLocationCustomFields)
+                        {
+                            if (!data.TryGetValue(locEntry.Key, out LocationData? baseLoc) || baseLoc == null)
+                                continue;
+                            baseLoc.CustomFields ??= new Dictionary<string, string>();
+                            foreach (var field in locEntry.Value)
+                                baseLoc.CustomFields[field.Key] = field.Value;
+                        }
                     }
 
                     int slotCount = context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount;
@@ -620,81 +556,9 @@ namespace Pelican4Ever.Modules
                         return new xTile.Map("Pelican4Ever_HostFarm");
                     }
 
-                    var hostMap = MapCloneHelper.CloneMap(baseMap);
-                    var bldLayer = hostMap.GetLayer("Buildings");
-                    var frontLayer = hostMap.GetLayer("Front");
-                    var alwaysFrontLayer = hostMap.GetLayer("AlwaysFront");
-                    var backLayer = hostMap.GetLayer("Back");
-
-                    // Localizar una baldosa de suelo válida en el interior de la granja para rellenar el suelo
-                    xTile.Tiles.Tile? sampleTile = null;
-                    if (backLayer != null)
-                    {
-                        sampleTile = backLayer.Tiles[40, 30] ?? backLayer.Tiles[64, 15] ?? backLayer.Tiles[20, 20];
-                        if (sampleTile == null)
-                        {
-                            for (int sy = 5; sy < backLayer.LayerHeight - 5 && sampleTile == null; sy++)
-                            {
-                                for (int sx = 5; sx < backLayer.LayerWidth - 5; sx++)
-                                {
-                                    if (backLayer.Tiles[sx, sy] != null)
-                                    {
-                                        sampleTile = backLayer.Tiles[sx, sy];
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     var townMap = context?.Helper.GameContent.Load<xTile.Map>("Maps/Town");
-                    if (townMap != null)
-                        AddMailboxAssets(hostMap, townMap);
-                    AddPathAssets(hostMap);
-
-                    foreach (var door in RegisteredDoors)
-                    {
-                        if (string.Equals(door.LocationName, "Farm", StringComparison.OrdinalIgnoreCase))
-                        {
-                            ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
-                        }
-                    }
-
-                    // TASK-1203: Tallar el paso oeste en Maps/Pelican4Ever_HostFarm si hay puentes activos
                     int slotCount = context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount;
-                    var farmPlaza = HostPlazaLayout.Find(HostPlazaLayout.HostFarm, slotCount);
-                    if (farmPlaza?.West is { } westPassage)
-                    {
-                        var sheetOutdoors = MapCloneHelper.GetOutdoorsTileSheet(hostMap) ?? sampleTile?.TileSheet;
-                        ApplyFarmWestPassageArtisanFinishes(hostMap, westPassage, sheetOutdoors);
-
-                        // Añadir warp hacia Pelican4Ever_Bridge_1 conservando warps vanilla
-                        string existingWarps = hostMap.Properties.TryGetValue("Warp", out var wVal) ? wVal.ToString() : string.Empty;
-                        var westWarpsList = new List<string>();
-                        for (int y = westPassage.FirstRow; y < westPassage.FirstRow + westPassage.RowCount; y++)
-                        {
-                            westWarpsList.Add($"0 {y} {westPassage.TargetLocation} {westPassage.ArrivalX} {westPassage.ArrivalY}");
-                        }
-                        string westWarps = string.Join(" ", westWarpsList);
-                        hostMap.Properties["Warp"] = string.IsNullOrWhiteSpace(existingWarps) ? westWarps : $"{existingWarps} {westWarps}";
-                    }
-
-                    // Épica 20 / TASK-2006: el cuenco de mascota inicial desaparece de la Granja Host.
-                    // El hueco que deja junto a la valla se repinta con las baldosas vanilla del terreno
-                    // (tierra lisa bajo la valla, borde del campo a su derecha y hierba del corral),
-                    // de modo que no queda ninguna franja de tierra ni un borde de hierba recortado.
-                    hostMap.Properties["PetBowlLocation"] = "53 7";
-                    var sheetOutdoorsFarm = MapCloneHelper.GetOutdoorsTileSheet(hostMap);
-                    if (sheetOutdoorsFarm != null)
-                    {
-                        ClearTile(bldLayer, 53, 7);
-                        ClearTile(frontLayer, 53, 6);
-                        RestoreHostFarmPetBowlGround(backLayer, sheetOutdoorsFarm);
-                        SetTileIfValid(bldLayer, sheetOutdoorsFarm, 56, 9, VerticalMultiTileClassifier.FenceMidBaseTileIndex);
-                        SetTileIfValid(frontLayer, sheetOutdoorsFarm, 56, 8, VerticalMultiTileClassifier.FenceMidTopTileIndex);
-                    }
-
-                    return hostMap;
+                    return ComposeHostFarmMap(baseMap, townMap, RegisteredDoors, slotCount);
                 }, AssetLoadPriority.Medium);
             }
             else if (e.NameWithoutLocale.StartsWith("Maps/Pelican4Ever_Bridge_"))
@@ -713,29 +577,8 @@ namespace Pelican4Ever.Modules
                     if (busStopMap == null)
                         return new xTile.Map(bridgeName);
 
-                    var bridgeMap = MapCloneHelper.CreateBridgeMap(busStopMap, bridgeLoc);
-
                     var townMap = context?.Helper.GameContent.Load<xTile.Map>("Maps/Town");
-                    if (townMap != null)
-                        AddMailboxAssets(bridgeMap, townMap);
-                    AddPathAssets(bridgeMap);
-
-                    var bldLayer = bridgeMap.GetLayer("Buildings");
-                    var frontLayer = bridgeMap.GetLayer("Front");
-                    var alwaysFrontLayer = bridgeMap.GetLayer("AlwaysFront");
-                    var backLayer = bridgeMap.GetLayer("Back");
-
-                    var sampleTile = backLayer?.Tiles[15, 15] ?? backLayer?.Tiles[8, 6];
-
-                    foreach (var door in RegisteredDoors)
-                    {
-                        if (string.Equals(door.LocationName, bridgeLoc.Name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
-                        }
-                    }
-
-                    return bridgeMap;
+                    return ComposeBridgeMap(busStopMap, townMap, bridgeLoc, RegisteredDoors);
                 }, AssetLoadPriority.Medium);
             }
             else if (e.NameWithoutLocale.IsEquivalentTo(SteppingStonesAssetKey) || e.NameWithoutLocale.IsEquivalentTo(TerrainTileClassifier.SteppingStonesTileSheetId))
@@ -1594,8 +1437,121 @@ namespace Pelican4Ever.Modules
             ClearTile(front, 1, 32);
         }
 
+        /// <summary>
+        /// Compone <c>Maps/Pelican4Ever_HostFarm</c> a partir de <c>Maps/Farm</c>: buzones, hoja de pasaderas,
+        /// aperturas de los portales de <paramref name="doors"/>, paso oeste hacia los puentes (según
+        /// <paramref name="slotCount"/>) y retirada del cuenco de mascota. Es la misma composición que sirve
+        /// <c>AssetRequested</c> y la que exporta <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static xTile.Map ComposeHostFarmMap(xTile.Map baseMap, xTile.Map? townMap, IEnumerable<DoorModel> doors, int slotCount)
+        {
+            var hostMap = MapCloneHelper.CloneMap(baseMap);
+            var bldLayer = hostMap.GetLayer("Buildings");
+            var frontLayer = hostMap.GetLayer("Front");
+            var alwaysFrontLayer = hostMap.GetLayer("AlwaysFront");
+            var backLayer = hostMap.GetLayer("Back");
+
+            // Localizar una baldosa de suelo válida en el interior de la granja para rellenar el suelo
+            xTile.Tiles.Tile? sampleTile = null;
+            if (backLayer != null)
+            {
+                sampleTile = backLayer.Tiles[40, 30] ?? backLayer.Tiles[64, 15] ?? backLayer.Tiles[20, 20];
+                if (sampleTile == null)
+                {
+                    for (int sy = 5; sy < backLayer.LayerHeight - 5 && sampleTile == null; sy++)
+                    {
+                        for (int sx = 5; sx < backLayer.LayerWidth - 5; sx++)
+                        {
+                            if (backLayer.Tiles[sx, sy] != null)
+                            {
+                                sampleTile = backLayer.Tiles[sx, sy];
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (townMap != null)
+                AddMailboxAssets(hostMap, townMap);
+            AddPathAssets(hostMap);
+
+            foreach (var door in doors)
+            {
+                if (string.Equals(door.LocationName, "Farm", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
+                }
+            }
+
+            // TASK-1203: Tallar el paso oeste en Maps/Pelican4Ever_HostFarm si hay puentes activos
+            var farmPlaza = HostPlazaLayout.Find(HostPlazaLayout.HostFarm, slotCount);
+            if (farmPlaza?.West is { } westPassage)
+            {
+                var sheetOutdoors = MapCloneHelper.GetOutdoorsTileSheet(hostMap) ?? sampleTile?.TileSheet;
+                ApplyFarmWestPassageArtisanFinishes(hostMap, westPassage, sheetOutdoors);
+
+                // Añadir warp hacia Pelican4Ever_Bridge_1 conservando warps vanilla
+                string existingWarps = hostMap.Properties.TryGetValue("Warp", out var wVal) ? wVal.ToString() : string.Empty;
+                var westWarpsList = new List<string>();
+                for (int y = westPassage.FirstRow; y < westPassage.FirstRow + westPassage.RowCount; y++)
+                {
+                    westWarpsList.Add($"0 {y} {westPassage.TargetLocation} {westPassage.ArrivalX} {westPassage.ArrivalY}");
+                }
+                string westWarps = string.Join(" ", westWarpsList);
+                hostMap.Properties["Warp"] = string.IsNullOrWhiteSpace(existingWarps) ? westWarps : $"{existingWarps} {westWarps}";
+            }
+
+            // Épica 20 / TASK-2006: el cuenco de mascota inicial desaparece de la Granja Host.
+            // El hueco que deja junto a la valla se repinta con las baldosas vanilla del terreno
+            // (tierra lisa bajo la valla, borde del campo a su derecha y hierba del corral),
+            // de modo que no queda ninguna franja de tierra ni un borde de hierba recortado.
+            hostMap.Properties["PetBowlLocation"] = "53 7";
+            var sheetOutdoorsFarm = MapCloneHelper.GetOutdoorsTileSheet(hostMap);
+            if (sheetOutdoorsFarm != null)
+            {
+                ClearTile(bldLayer, 53, 7);
+                ClearTile(frontLayer, 53, 6);
+                RestoreHostFarmPetBowlGround(backLayer, sheetOutdoorsFarm);
+                SetTileIfValid(bldLayer, sheetOutdoorsFarm, 56, 9, VerticalMultiTileClassifier.FenceMidBaseTileIndex);
+                SetTileIfValid(frontLayer, sheetOutdoorsFarm, 56, 8, VerticalMultiTileClassifier.FenceMidTopTileIndex);
+            }
+
+            return hostMap;
+        }
+
+        /// <summary>
+        /// Compone <c>Maps/Pelican4Ever_Bridge_N</c> a partir de <c>Maps/BusStop</c> con sus buzones, pasaderas y
+        /// aperturas de portal. Compartido con <c>tools/MapRenderer exporttmx</c> (TASK-2801).
+        /// </summary>
+        public static xTile.Map ComposeBridgeMap(xTile.Map busStopMap, xTile.Map? townMap, PlazaLocation bridgeLoc, IEnumerable<DoorModel> doors)
+        {
+            var bridgeMap = MapCloneHelper.CreateBridgeMap(busStopMap, bridgeLoc);
+
+            if (townMap != null)
+                AddMailboxAssets(bridgeMap, townMap);
+            AddPathAssets(bridgeMap);
+
+            var bldLayer = bridgeMap.GetLayer("Buildings");
+            var frontLayer = bridgeMap.GetLayer("Front");
+            var alwaysFrontLayer = bridgeMap.GetLayer("AlwaysFront");
+            var backLayer = bridgeMap.GetLayer("Back");
+
+            var sampleTile = backLayer?.Tiles[15, 15] ?? backLayer?.Tiles[8, 6];
+
+            foreach (var door in doors)
+            {
+                if (string.Equals(door.LocationName, bridgeLoc.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearDoorAreaOnMap(bldLayer, frontLayer, alwaysFrontLayer, backLayer, door, sampleTile);
+                }
+            }
+
+            return bridgeMap;
+        }
+
         /// <summary>Asset de tilesheet para Steppingstone Path en Maps/z_Pelican4Ever_SteppingStones.</summary>
-        private const string SteppingStonesAssetKey = "Maps/z_Pelican4Ever_SteppingStones";
+        public const string SteppingStonesAssetKey = "Maps/z_Pelican4Ever_SteppingStones";
 
         /// <summary>
         /// Añade la hoja de tiles de Stepping Stones a la Granja Host.
@@ -1788,6 +1744,16 @@ namespace Pelican4Ever.Modules
                     foreach (DoorModel d in RegisteredDoors)
                         catalogSlots.TryAdd(d.DoorId, d.DefaultSlotId);
 
+                    // v0.5.8: si el servidor reasignó portales, el reclamo viaja con su residencia antes de normalizar;
+                    // si no, la normalización lo liberaría por no coincidir con el catálogo.
+                    Dictionary<string, string> movedClaims = DoorSlotRemapLogic.RekeyClaims(context.WorldState, catalogSlots);
+                    if (movedClaims.Count > 0)
+                    {
+                        context.Monitor.Log(
+                            $"[FarmSlotModule] Reclamos trasladados con su residencia al portal reasignado: {string.Join(", ", movedClaims.Select(kv => $"{kv.Key}→{kv.Value}"))}.",
+                            LogLevel.Info);
+                    }
+
                     List<string> released = context.WorldState.NormalizeDoorAssignments(catalogSlots);
                     if (released.Count > 0)
                     {
@@ -1874,31 +1840,19 @@ namespace Pelican4Ever.Modules
                 // TASK-903: Asegurar ubicaciones de anexos adquiridos, sus mapas 40×32 y su propiedad/política heredada
                 EnsureAllAnnexLocations();
 
-                LocationCapacity.Clear();
-                ResidenceSyncTracker.Clear();
-                lastObservedPlayerRoots.Clear();
-                lastObservedPlayerLocations.Clear();
-                forcedEntryOriginStack.Clear();
-                lastOccupancySyncSignature = string.Empty;
-                ConfigureLocationCapacity();
+                ResetHostConcurrencyStateOnSaveLoaded();
 
                 // Sincronizar catálogo inicial de residencias y anexos con todos los peones
                 BroadcastDoorsSync();
+
+                if (Game1.player != null)
+                {
+                    TryPlaceHostAgentSafelyInHome(Game1.player);
+                }
             }
             else
             {
-                LocationCapacity.Clear();
-                ResidenceSyncTracker.Clear();
-                pendingClientWarpAuth = null;
-                approvedWarpAttemptId = 0;
-                approvedEffectiveTarget = null;
-                deniedWarpTarget = null;
-                deniedWarpCooldownTicks = 0;
-                replicatedLocationOccupancy.Clear();
-                lastObservedPlayerRoots.Clear();
-                lastObservedPlayerLocations.Clear();
-                forcedEntryOriginStack.Clear();
-                ConfigureLocationCapacity();
+                ResetClientConcurrencyStateOnSaveLoaded();
 
                 // Cliente: pedir al host el estado más actualizado de residencias
                 context?.Helper.Multiplayer.SendMessage(
@@ -1960,22 +1914,7 @@ namespace Pelican4Ever.Modules
             welcomeNotified = false;
             pendingResidenceWakeSlotId = null;
             pendingEvictionCheck = false;
-            hostSyncedExtendedConcurrency = false;
-            hostDefaultLocationCapacity = ServerConfig.DefaultMapCapacity;
-            hostLocationCapacityOverrides.Clear();
-            pendingClientWarpAuth = null;
-            approvedWarpAttemptId = 0;
-            approvedEffectiveTarget = null;
-            deniedWarpTarget = null;
-            deniedWarpCooldownTicks = 0;
-            replicatedLocationOccupancy.Clear();
-            lastObservedPlayerRoots.Clear();
-            lastObservedPlayerLocations.Clear();
-            forcedEntryOriginStack.Clear();
-            lastOccupancySyncSignature = string.Empty;
-            LocationCapacity.Clear();
-            ResidenceSyncTracker.Clear();
-            ConfigureLocationCapacity();
+            ResetConcurrencyStateOnReturnToTitle();
             RefreshSlotLocationData();
         }
 
@@ -1983,6 +1922,60 @@ namespace Pelican4Ever.Modules
         /// Reconstruye Data/Locations si cambió el tipo de alguna residencia o se adquirió un anexo:
         /// cada hueco y anexo toma peces, forraje y mapa del estado vigente al pedirse el asset.
         /// </summary>
+        /// <summary>
+        /// Reconstruye <see cref="RegisteredDoors"/> con la reasignación de portales (v0.5.8). Todo el módulo pregunta
+        /// a esta lista qué residencia hay detrás de cada portal, así que aplicarla aquí basta para que entradas,
+        /// salidas, buzones y catálogo sigan la misma tabla. Devuelve si cambió el catálogo efectivo.
+        /// </summary>
+        public static bool ApplyDoorSlotOverrides(IReadOnlyDictionary<string, string>? overrides)
+        {
+            if (context == null || catalogDoors.Count == 0) return false;
+
+            string signature = DoorSlotRemapLogic.Signature(overrides);
+            if (signature == appliedOverridesSignature) return false;
+
+            var catalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DoorModel d in catalogDoors)
+                catalog.TryAdd(d.DoorId, d.DefaultSlotId);
+
+            int slotCount = context.Config.FarmSlotCount;
+            var locationByDoor = catalogDoors.ToDictionary(d => d.DoorId, d => d.LocationName, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> effective = DoorSlotRemapLogic.Apply(
+                catalog,
+                overrides,
+                doorId => locationByDoor.TryGetValue(doorId, out string? loc)
+                    && HostPlazaLayout.Find(string.IsNullOrWhiteSpace(loc) ? HostPlazaLayout.HostFarm : loc, slotCount) != null,
+                out List<string> errors);
+
+            if (errors.Count > 0)
+            {
+                foreach (string err in errors)
+                    context.Monitor.Log($"[FarmSlotModule] DoorSlotOverrides ignorado: {err}", LogLevel.Error);
+                signature = string.Empty;
+            }
+
+            RegisteredDoors = catalogDoors
+                .Select(d => new DoorModel
+                {
+                    DoorId = d.DoorId,
+                    LocationName = d.LocationName,
+                    TownTileX = d.TownTileX,
+                    TownTileY = d.TownTileY,
+                    MailboxTileX = d.MailboxTileX,
+                    MailboxTileY = d.MailboxTileY,
+                    Edge = d.Edge,
+                    DefaultSlotId = effective.TryGetValue(d.DoorId, out string? slot) ? slot : d.DefaultSlotId,
+                    Description = d.Description
+                })
+                .ToList();
+
+            bool changed = signature != appliedOverridesSignature;
+            appliedOverridesSignature = signature;
+            if (changed && signature.Length > 0)
+                context.Monitor.Log($"[FarmSlotModule] Portales reasignados por el servidor: {signature}.", LogLevel.Info);
+            return changed;
+        }
+
         public static void RefreshSlotLocationData()
         {
             if (context == null) return;
@@ -1996,7 +1989,7 @@ namespace Pelican4Ever.Modules
                 .Select(a => $"{a.AnnexId}={a.TemplateId}:{a.Side}")
                 .OrderBy(entry => entry, StringComparer.Ordinal));
             string bypassMc = context.Config.BypassMinecartUnlockRequirement ? "1" : "0";
-            string signature = $"{slotCount}:{bridges}:{bypassMc}|{doorSig}|{annexSig}";
+            string signature = $"{slotCount}:{bridges}:{bypassMc}|{doorSig}|{annexSig}|{appliedOverridesSignature}";
             if (signature == slotDataSignature) return;
 
             slotDataSignature = signature;
@@ -2561,23 +2554,7 @@ namespace Pelican4Ever.Modules
             if (!e.IsLocalPlayer || context == null || Game1.player == null)
                 return;
 
-            approvedWarpAttemptId = 0;
-            approvedEffectiveTarget = null;
-            if (IsExtendedConcurrencyActive())
-            {
-                string newLocName = e.NewLocation?.NameOrUniqueName ?? string.Empty;
-                if (!string.Equals(newLocName, deniedWarpTarget, StringComparison.OrdinalIgnoreCase))
-                {
-                    deniedWarpCooldownTicks = 0;
-                    deniedWarpTarget = null;
-                }
-
-                if (Context.IsMainPlayer)
-                {
-                    LocationCapacity.ConfirmArrival(Game1.player.UniqueMultiplayerID, newLocName, null, DateTimeOffset.UtcNow);
-                    TrackPlayerLocationObservation(Game1.player);
-                }
-            }
+            OnLocalPlayerWarpedConcurrency(e);
 
             EvictLocalPlayerIfUnauthorized();
 
@@ -3625,6 +3602,18 @@ namespace Pelican4Ever.Modules
                         cheatsOnly: false
                     );
                 }
+                if (!ChatCommands.Exists("aforo"))
+                {
+                    ChatCommands.Register(
+                        "aforo",
+                        HandleOccupancyChatCommand,
+                        _ => I18n.Get("concurrency.occupancy_command_help"),
+                        new[] { "occupancy" },
+                        mainOnly: false,
+                        multiplayerOnly: false,
+                        cheatsOnly: false
+                    );
+                }
                 chatCommandsRegistered = true;
             }
             catch (Exception ex)
@@ -3874,10 +3863,6 @@ namespace Pelican4Ever.Modules
             else if (e.Type == ModMessages.RequestDoorsSync && Context.IsMainPlayer)
             {
                 SendDoorsSyncToPlayer(e.FromPlayerID);
-                if (ClientSecurityModule.IsPlayerPendingPairing(e.FromPlayerID))
-                {
-                    ClientSecurityModule.SendPairingChallengeToPlayer(e.FromPlayerID);
-                }
             }
             else if (e.Type == ModMessages.RequestAnnexLocation && Context.IsMainPlayer)
             {
@@ -3892,6 +3877,8 @@ namespace Pelican4Ever.Modules
                     byte[] snapshot = multiplayer.writeObjectFullBytes(multiplayer.locationRoot(farm), e.FromPlayerID);
                     context.Helper.Multiplayer.SendMessage(snapshot, ModMessages.SyncAnnexLocation,
                         new[] { context.Manifest.UniqueID }, new[] { e.FromPlayerID });
+                    if (IsExtendedConcurrencyActive())
+                        ResidenceSyncTracker.RecordFullSync(e.FromPlayerID, farm.NameOrUniqueName);
                 }
             }
             else if (e.Type == ModMessages.SyncAnnexLocation && !Context.IsMainPlayer
@@ -3933,23 +3920,11 @@ namespace Pelican4Ever.Modules
                         if (payload.FarmSlotCount > 0)
                             context.Config.FarmSlotCount = payload.FarmSlotCount;
                         context.Config.BypassMinecartUnlockRequirement = payload.BypassMinecartUnlockRequirement;
-
-                        hostSyncedExtendedConcurrency = payload.ExtendedConcurrency;
-                        hostDefaultLocationCapacity = payload.DefaultLocationCapacity > 0
-                            ? payload.DefaultLocationCapacity
-                            : ServerConfig.DefaultMapCapacity;
-                        hostLocationCapacityOverrides.Clear();
-                        if (payload.LocationCapacityOverrides != null)
-                        {
-                            foreach (var ov in payload.LocationCapacityOverrides)
-                            {
-                                if (!string.IsNullOrWhiteSpace(ov.Key))
-                                    hostLocationCapacityOverrides[ov.Key.Trim()] = ov.Value;
-                            }
-                        }
-                        ConfigureLocationCapacity();
-                        if (hostSyncedExtendedConcurrency)
-                            EnsureClientExtendedConcurrencyPatches();
+                        // El cliente adopta la reasignación de portales del host; RefreshSlotLocationData recarga los
+                        // mapas porque la firma incluye la tabla aplicada.
+                        context.Config.DoorSlotOverrides = payload.DoorSlotOverrides ?? new();
+                        ApplyDoorSlotOverrides(context.Config.DoorSlotOverrides);
+                        ApplyHostSyncedConcurrencyConfig(payload);
                     }
 
                     context.WorldState.Doors.Clear();
@@ -4022,6 +3997,7 @@ namespace Pelican4Ever.Modules
 
                     context.Monitor.Log($"[FarmSlotModule] Sincronización de residencias recibida del host ({context.WorldState.Doors.Count} ocupadas, {context.WorldState.Annexes.Count} anexos).", LogLevel.Info);
                     RefreshSlotLocationData();
+                    EnsureClientVisitorAnnexStubs(myDoor);
 
                     // Los anexos de la residencia que aún no existen en este cliente se piden al host para poder
                     // construir o comprar animales en ellos (TASK-2011 / TASK-2306).
@@ -4075,11 +4051,13 @@ namespace Pelican4Ever.Modules
                 Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
                 FarmSlotCount = context.Config.FarmSlotCount,
                 BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
+                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new()),
                 ExtendedConcurrency = context.Config.ExtendedConcurrency,
                 DefaultLocationCapacity = context.Config.DefaultLocationCapacity,
                 LocationCapacityOverrides = new Dictionary<string, int>(
                     context.Config.LocationCapacityOverrides ?? new(),
-                    StringComparer.OrdinalIgnoreCase)
+                    StringComparer.OrdinalIgnoreCase),
+                FarmerDeltaBroadcastPeriod = context.Config.FarmerDeltaBroadcastPeriod
             };
         }
 
@@ -4151,14 +4129,6 @@ namespace Pelican4Ever.Modules
         {
             if (context == null) return false;
             var worldState = context.WorldState;
-
-            if (playerId != Game1.player.UniqueMultiplayerID && ClientSecurityModule.IsPlayerPendingPairing(playerId))
-            {
-                context.Monitor.Log($"[FarmSlotModule] Reclamo de {doorId} por {playerId} rechazado (pendiente de código de pairing).", LogLevel.Warn);
-                SendDoorsSyncToPlayer(playerId);
-                ClientSecurityModule.SendPairingChallengeToPlayer(playerId);
-                return false;
-            }
 
             DoorModel? door = RegisteredDoors.FirstOrDefault(d => d.DoorId == doorId);
             bool doorActive = door != null && PlazaCatalogFormatter.IsDoorActive(door.DefaultSlotId, door.LocationName, context.Config.FarmSlotCount);
@@ -4309,6 +4279,9 @@ namespace Pelican4Ever.Modules
             if (context == null || !Context.IsMainPlayer || playerId == 0 || string.IsNullOrWhiteSpace(doorId))
                 return false;
 
+            if (Game1.MasterPlayer != null && playerId == Game1.MasterPlayer.UniqueMultiplayerID)
+                return false;
+
             if (!context.WorldState.Doors.TryGetValue(doorId, out DoorAssignment? door) || door.OwnerId == 0)
                 return false;
 
@@ -4327,6 +4300,8 @@ namespace Pelican4Ever.Modules
 
             if (context.WorldState.FindResidenceOf(playerId) != null)
                 return false;
+
+            context.WorldState.GetOrCreatePlayer(playerId, Game1.GetPlayer(playerId)?.Name ?? string.Empty);
 
             if (!door.PendingTenantRequests.Add(playerId))
                 return true;
@@ -4355,6 +4330,8 @@ namespace Pelican4Ever.Modules
                     if (door.TenantId.HasValue && door.TenantId.Value != 0)
                         return false;
                     if (targetPlayerId == 0 || targetPlayerId == door.OwnerId)
+                        return false;
+                    if (Game1.MasterPlayer != null && targetPlayerId == Game1.MasterPlayer.UniqueMultiplayerID)
                         return false;
                     if (context.WorldState.FindResidenceOf(targetPlayerId) != null)
                         return false;
@@ -4623,7 +4600,7 @@ namespace Pelican4Ever.Modules
 
             BroadcastDoorsSync();
             if (IsExtendedConcurrencyActive())
-                EnsureInterestedPeersSyncedWithResidenceSlot(result.Assignment.ResidenceSlotId);
+                EnsureInterestedPeersSyncedForAnnex(result.Assignment);
             return true;
         }
 
@@ -4636,6 +4613,9 @@ namespace Pelican4Ever.Modules
                 return;
 
             if (Game1.currentLocation == null)
+                return;
+
+            if (Game1.activeClickableMenu != null || Game1.dialogueUp || Game1.eventUp || Game1.player.UsingTool)
                 return;
 
             string curLoc = Game1.currentLocation.NameOrUniqueName;
@@ -4673,15 +4653,16 @@ namespace Pelican4Ever.Modules
                 }
             }
 
+            // El buzón exterior contiguo lo gestiona exclusivamente TownMailboxModule (correo, pedidos y co-residencia).
             DoorModel? door = RegisteredDoors.FirstOrDefault(d =>
                 IsDoorActiveForCurrentConfig(d)
                 && string.Equals(string.IsNullOrWhiteSpace(d.LocationName) ? "Farm" : d.LocationName, curLoc, StringComparison.OrdinalIgnoreCase)
-                && (IsInOpeningOrBorder(d, (int)targetTile.X, (int)targetTile.Y)
-                    || ((d.MailboxTileX ?? (d.TownTileX + 1)) == (int)targetTile.X && (d.MailboxTileY ?? d.TownTileY) == (int)targetTile.Y)));
+                && IsInOpeningOrBorder(d, (int)targetTile.X, (int)targetTile.Y));
 
             if (door != null)
             {
                 InteractWithResidentialDoor(door);
+                context.Helper.Input.Suppress(e.Button);
                 return;
             }
 
@@ -4718,11 +4699,6 @@ namespace Pelican4Ever.Modules
         public static void InteractWithResidentialDoor(DoorModel door)
         {
             if (context == null || Game1.currentLocation == null) return;
-            if (ClientSecurityModule.IsLocalClientAwaitingPairing)
-            {
-                Game1.addHUDMessage(new HUDMessage(I18n.Get("residence.claim.need_pairing"), HUDMessage.error_type));
-                return;
-            }
             var worldState = context.WorldState;
 
             worldState.Doors.TryGetValue(door.DoorId, out DoorAssignment? assignment);
@@ -4840,6 +4816,35 @@ namespace Pelican4Ever.Modules
                         else if (whichAnswer == "Policy")
                         {
                             ShowPolicySelectionDialog(assignment.FarmSlotId);
+                        }
+                    }
+                );
+            }
+            else if (assignment.TenantId == myId)
+            {
+                string ownerName = I18n.Get("common.neighbor");
+                if (worldState.Players.TryGetValue(assignment.OwnerId, out var ownerRec) && !string.IsNullOrEmpty(ownerRec.PlayerName))
+                    ownerName = ownerRec.PlayerName;
+
+                Response[] choices = new[]
+                {
+                    new Response("Enter", I18n.Get("residence.door.enter")),
+                    new Response("LeaveTenancy", I18n.Get("mailbox.menu.leave_tenancy")),
+                    new Response("Cancel", I18n.Get("dialog.cancel"))
+                };
+
+                QuestionDialog.Ask(
+                    I18n.Get("mailbox.tenant_prompt", new { description = GetDoorDescription(door), owner = ownerName }),
+                    choices,
+                    (who, whichAnswer) =>
+                    {
+                        if (whichAnswer == "Enter")
+                        {
+                            WarpToFarm(assignment.FarmSlotId);
+                        }
+                        else if (whichAnswer == "LeaveTenancy")
+                        {
+                            TownMailboxModule.ConfirmLeaveTenancy(door);
                         }
                     }
                 );
@@ -5148,17 +5153,6 @@ namespace Pelican4Ever.Modules
                 requireLocation,
                 prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_RequireLocation)),
                 criticality: PatchCriticality.Integrity);
-
-            // Parches anti-griefing en granjas ajenas: bloquear herramientas destructivas y cofres
-            PatchSafe(harmony, "Farmer.performBeginUsingTool",
-                AccessTools.Method(typeof(Farmer), "performBeginUsingTool"),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Farmer_PerformBeginUsingTool)),
-                criticality: PatchCriticality.Security);
-
-            PatchSafe(harmony, "Chest.checkForAction",
-                AccessTools.Method(typeof(StardewValley.Objects.Chest), nameof(StardewValley.Objects.Chest.checkForAction)),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_ChestCheckForAction)),
-                criticality: PatchCriticality.Security);
 
             // TASK-914: Protección e interacción de los letreros de anexo
             PatchSafe(harmony, "Sign.checkForAction",
@@ -5652,7 +5646,7 @@ namespace Pelican4Ever.Modules
                 Game1.activeClickableMenu = menu;
 
                 context?.Monitor.Log(
-                    $"[FarmSlotModule] CarpenterMenu asignado para '{locationName}' con {menu.Blueprints.Count} planos disponibles.",
+                    $"[FarmSlotModule] CarpenterMenu asignado para '{locationName}' con {AndroidMenuCompat.GetCarpenterBlueprintCount(menu)} planos disponibles.",
                     LogLevel.Trace);
 
                 DelayedAction.functionAfterDelay(() =>
@@ -6573,11 +6567,44 @@ namespace Pelican4Ever.Modules
             return cabin;
         }
 
+        private static bool TryPlaceHostAgentSafelyInHome(Farmer who)
+        {
+            if (!who.IsMainPlayer || context?.Config.AgentHost != true)
+                return false;
+            if (Game1.getLocationFromName("FarmHouse") is not FarmHouse mainHome)
+                return false;
+
+            bool currentlyInHome = ReferenceEquals(who.currentLocation, mainHome)
+                || string.Equals(who.currentLocation?.NameOrUniqueName, mainHome.NameOrUniqueName, StringComparison.OrdinalIgnoreCase);
+            Point curTile = who.TilePoint;
+            bool safeTile = currentlyInHome
+                && curTile.X > 0 && curTile.X < 11
+                && curTile.Y > 0 && curTile.Y < 11
+                && !ResidenceInteriorLogic.IsInBedFootprint(curTile.X, curTile.Y, ResidenceInteriorLogic.BedPlacement.TargetX, ResidenceInteriorLogic.BedPlacement.TargetY)
+                && mainHome.isTilePassable(new xTile.Dimensions.Location(curTile.X, curTile.Y), Game1.viewport)
+                && BedFurniture.GetBedAtTile(mainHome, curTile.X, curTile.Y) == null;
+            (int targetX, int targetY) = ResidenceInteriorLogic.ResolveHostAgentWakeTile(currentlyInHome, curTile.X, curTile.Y, safeTile);
+
+            who.currentLocation = mainHome;
+            who.Position = new Vector2(targetX * 64f, targetY * 64f);
+            if (who == Game1.player)
+            {
+                Game1.currentLocation = mainHome;
+            }
+            return true;
+        }
+
         public static bool Prefix_ApplyWakeUpPosition(Farmer who)
         {
             try
             {
                 SanitizePlayerOrphanedBridgeLocation(who, context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount);
+
+                // Anfitrión agente: despierta y permanece dentro de FarmHouse fuera de la cama, nunca en el porche ni en bedSpot.
+                if (TryPlaceHostAgentSafelyInHome(who))
+                {
+                    return false;
+                }
 
                 // 1. Identificar si el jugador reside en una parcela asignada en WorldState (propietario o inquilino)
                 DoorAssignment? assignment = context?.WorldState?.FindResidenceOf(who.UniqueMultiplayerID);
@@ -6663,9 +6690,21 @@ namespace Pelican4Ever.Modules
 
                             who.currentLocation = farmHouse;
                             bool isTenantWake = assignment != null && assignment.TenantId == who.UniqueMultiplayerID;
-                            Point bedSpot = isTenantWake
-                                ? new Point(ResidenceInteriorLogic.TenantBedPlacement.TargetX, ResidenceInteriorLogic.TenantBedPlacement.TargetY)
-                                : farmHouse.GetPlayerBedSpot();
+                            // TASK-2901: los residentes pueden mover las camas; el inquilino despierta en la otra cama
+                            // de adulto (no la del propietario) donde esté, y solo sin ella en la casilla por defecto.
+                            Point bedSpot;
+                            if (isTenantWake)
+                            {
+                                BedFurniture? ownerBed = farmHouse.GetPlayerBed();
+                                BedFurniture? tenantBed = farmHouse.furniture.OfType<BedFurniture>()
+                                    .FirstOrDefault(b => !ReferenceEquals(b, ownerBed) && b.bedType != BedFurniture.BedType.Child);
+                                bedSpot = tenantBed?.GetBedSpot()
+                                    ?? new Point(ResidenceInteriorLogic.TenantBedPlacement.TargetX, ResidenceInteriorLogic.TenantBedPlacement.TargetY);
+                            }
+                            else
+                            {
+                                bedSpot = farmHouse.GetPlayerBedSpot();
+                            }
                             if (bedSpot == Point.Zero)
                             {
                                 bedSpot = new Point(ResidenceInteriorLogic.BedPlacement.TargetX, ResidenceInteriorLogic.BedPlacement.TargetY);
@@ -6796,6 +6835,13 @@ namespace Pelican4Ever.Modules
                     badgeColor = Color.LightGoldenrodYellow;
                 }
 
+                if (isClaimed && IsExtendedConcurrencyActive() && TryGetReplicatedOccupancy(door.DefaultSlotId, out int occ, out int cap) && cap > 0)
+                {
+                    badgeText = $"{badgeText} ({occ}/{cap})";
+                    if (!isMine && occ >= cap)
+                        badgeColor = Color.OrangeRed;
+                }
+
                 float bounce = (float)Math.Sin(Game1.currentGameTime.TotalGameTime.TotalMilliseconds / 200.0) * 3f;
                 float centerX = (t1.X + t2.X) / 2f * 64f + 32f;
                 float centerY = (t1.Y + t2.Y) / 2f * 64f - 24f + bounce;
@@ -6907,70 +6953,6 @@ namespace Pelican4Ever.Modules
             );
         }
 
-        public static bool Prefix_Farmer_PerformBeginUsingTool(Farmer __instance)
-        {
-            if (__instance != Game1.player)
-                return true;
-
-            GameLocation? location = __instance.currentLocation;
-            Tool? tool = __instance.CurrentTool;
-
-            if (location != null && tool != null && LocationCullingLogic.IsPrivateFarmOrAnnex(location.NameOrUniqueName))
-            {
-                long? ownerId = location.GetFarmOwnerId();
-                if (ownerId.HasValue && !location.IsLocationResident(__instance.UniqueMultiplayerID))
-                {
-                    if (tool is Pickaxe or Axe or Hoe)
-                    {
-                        Game1.showRedMessage(I18n.Get("residence.no_permission_modify"));
-                        __instance.completelyStopAnimatingOrDoingAction();
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        public static bool Prefix_ToolBeginUsing(Tool __instance, GameLocation location, Farmer who)
-        {
-            if (who != Game1.player)
-                return true;
-
-            if (location != null && LocationCullingLogic.IsPrivateFarmOrAnnex(location.NameOrUniqueName))
-            {
-                long? ownerId = location.GetFarmOwnerId();
-                if (ownerId.HasValue && !location.IsLocationResident(who.UniqueMultiplayerID))
-                {
-                    if (__instance is Pickaxe or Axe or Hoe)
-                    {
-                        Game1.showRedMessage(I18n.Get("residence.no_permission_modify"));
-                        who.completelyStopAnimatingOrDoingAction();
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        public static bool Prefix_ChestCheckForAction(StardewValley.Objects.Chest __instance, Farmer who, bool justCheckingForActivity, ref bool __result)
-        {
-            if (justCheckingForActivity || who != Game1.player)
-                return true;
-
-            GameLocation? loc = __instance.Location ?? Game1.currentLocation;
-            if (loc != null && LocationCullingLogic.IsPrivateFarmOrAnnex(loc.NameOrUniqueName))
-            {
-                long? ownerId = loc.GetFarmOwnerId();
-                if (ownerId.HasValue && !loc.IsLocationResident(who.UniqueMultiplayerID))
-                {
-                    Game1.showRedMessage(I18n.Get("residence.chest_private"));
-                    __result = false;
-                    return false;
-                }
-            }
-            return true;
-        }
-
         public static bool Prefix_SignCheckForAction(Sign __instance, Farmer who, bool justCheckingForActivity, ref bool __result)
         {
             if (__instance != null
@@ -7069,7 +7051,7 @@ namespace Pelican4Ever.Modules
 
             Diagnostics.Write(
                 $"CarpenterMenu ctor: destino='{__instance.TargetLocation?.NameOrUniqueName ?? "?"}', " +
-                $"propio={owned}, martilloVisible={__instance.demolishButton?.visible}, host={Context.IsMainPlayer}");
+                $"propio={owned}, martilloVisible={AndroidMenuCompat.GetCarpenterDemolishButton(__instance)?.visible}, host={Context.IsMainPlayer}");
         }
 
         /// <summary>
@@ -7087,13 +7069,14 @@ namespace Pelican4Ever.Modules
         private static bool ApplyDemolishVisibility(CarpenterMenu menu)
         {
             bool owned = CanClientManageLocation(menu.TargetLocation);
+            ClickableComponent? demolishButton = AndroidMenuCompat.GetCarpenterDemolishButton(menu);
 
-            if (Context.IsMainPlayer || menu.readOnly || menu.demolishButton == null || !owned)
+            if (Context.IsMainPlayer || AndroidMenuCompat.IsCarpenterReadOnly(menu) || demolishButton == null || !owned)
                 return owned;
 
-            if (!menu.demolishButton.visible)
+            if (!demolishButton.visible)
             {
-                menu.demolishButton.visible = true;
+                demolishButton.visible = true;
 
                 // resetBounds recablea los vecinos de navegación cuando el martillo estaba oculto;
                 // sin restaurarlos el botón solo se alcanza con el ratón, no con el mando.
@@ -7411,35 +7394,7 @@ namespace Pelican4Ever.Modules
 
             if (!Context.IsMainPlayer && IsExtendedConcurrencyActive())
             {
-                if (inReadActiveLocationDepth > 0)
-                {
-                    __result = true;
-                    return;
-                }
-
-                long localId = Game1.player?.UniqueMultiplayerID ?? 0L;
-                string? slotOfLoc = LocationCullingLogic.TryResolveResidenceSlotId(
-                    location.NameOrUniqueName,
-                    location.Root?.Value?.NameOrUniqueName) ?? baseSlotId;
-
-                bool interested = (ownerId.HasValue && ownerId.Value == localId)
-                    || (tenantId.HasValue && tenantId.Value == localId)
-                    || location.farmers.Any(f => f != null && f.UniqueMultiplayerID == localId);
-
-                if (!interested && !string.IsNullOrEmpty(slotOfLoc))
-                {
-                    string? curSlot = LocationCullingLogic.TryResolveResidenceSlotId(
-                        Game1.player?.currentLocation?.NameOrUniqueName,
-                        Game1.player?.currentLocation?.Root?.Value?.NameOrUniqueName);
-                    string? reqSlot = LocationCullingLogic.TryResolveResidenceSlotId(Game1.locationRequest?.Name);
-                    string? appSlot = LocationCullingLogic.TryResolveResidenceSlotId(approvedEffectiveTarget);
-
-                    interested = string.Equals(curSlot, slotOfLoc, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(reqSlot, slotOfLoc, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(appSlot, slotOfLoc, StringComparison.OrdinalIgnoreCase);
-                }
-
-                __result = interested;
+                __result = EvaluateClientResidenceAlwaysActive(location, baseSlotId, ownerId, tenantId);
                 return;
             }
 
@@ -7447,7 +7402,7 @@ namespace Pelican4Ever.Modules
 
             __result = LocationCullingLogic.ShouldKeepActive(
                 location.NameOrUniqueName,
-                location.farmers.Count,
+                CountFarmersInLocationTree(location),
                 ownerId,
                 tenantId,
                 onlineFarmerIds
@@ -7463,9 +7418,16 @@ namespace Pelican4Ever.Modules
         {
             if (cabin == null) return;
 
-            RepositionResidenceFurniture(cabin);
-            EnsureStarterDecorations(cabin);
-            RepositionStarterChests(cabin);
+            // ADR-0014 §3 / TASK-2901: una sola vez por residencia y solo en el host. Antes corría en cada entrada
+            // (también en clientes) y devolvía a su sitio de fábrica los muebles recolocados por los residentes.
+            cabin.modData.TryGetValue(ResidenceInteriorLogic.StarterArrangedModDataKey, out string? arranged);
+            if (ResidenceInteriorLogic.ShouldArrangeStarterInterior(Context.IsMainPlayer, cabin.upgradeLevel, arranged))
+            {
+                RepositionResidenceFurniture(cabin);
+                EnsureStarterDecorations(cabin);
+                RepositionStarterChests(cabin);
+                cabin.modData[ResidenceInteriorLogic.StarterArrangedModDataKey] = "1";
+            }
             EnsureTenantBed(cabin);
             RefreshResidenceFurnitureDrawPositions(cabin);
         }
@@ -7483,17 +7445,21 @@ namespace Pelican4Ever.Modules
                 ? context.WorldState.Doors.Values.FirstOrDefault(d => string.Equals(d.FarmSlotId, slotId, StringComparison.OrdinalIgnoreCase))
                 : null;
 
-            if (assignment == null || !assignment.TenantId.HasValue || assignment.TenantId.Value == 0)
-                return;
+            cabin.modData.TryGetValue(ResidenceInteriorLogic.TenantBedForModDataKey, out string? bedMarker);
+            var (addBed, writeMarker) = ResidenceInteriorLogic.DecideTenantBed(
+                Context.IsMainPlayer,
+                assignment?.TenantId,
+                bedMarker,
+                cabin.furniture.OfType<BedFurniture>().Count());
 
-            int bedCount = cabin.furniture.OfType<BedFurniture>().Count();
-            if (bedCount >= 2)
-                return;
-
-            var target = ResidenceInteriorLogic.TenantBedPlacement;
-            string bedId = cabin.furniture.OfType<BedFurniture>().FirstOrDefault()?.ItemId ?? "2048";
-            var secondBed = new BedFurniture(bedId, new Vector2(target.TargetX, target.TargetY));
-            cabin.furniture.Add(secondBed);
+            if (addBed)
+            {
+                var target = ResidenceInteriorLogic.TenantBedPlacement;
+                string bedId = cabin.furniture.OfType<BedFurniture>().FirstOrDefault()?.ItemId ?? "2048";
+                cabin.furniture.Add(new BedFurniture(bedId, new Vector2(target.TargetX, target.TargetY)));
+            }
+            if (writeMarker && assignment?.TenantId is long tenantId)
+                cabin.modData[ResidenceInteriorLogic.TenantBedForModDataKey] = tenantId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -7768,6 +7734,8 @@ namespace Pelican4Ever.Modules
                 postfix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Postfix_NiTV_ValidLocation)),
                 criticality: PatchCriticality.Experience,
                 optional: true);
+            if (context != null)
+                NitvProgression.Apply(context, nitvEntryType);
         }
 
         public static bool Prefix_NiTV_OnWarp(WarpedEventArgs eventArgs)
@@ -8398,6 +8366,15 @@ namespace Pelican4Ever.Modules
                     __result = true;
                     return false;
                 }
+
+                if (Game1.player != null
+                    && (Game1.player.daysUntilHouseUpgrade.Value >= 0
+                        || MailOrderModule.HasPendingHouseUpgradeFor(Game1.player.UniqueMultiplayerID)))
+                {
+                    Game1.drawObjectDialogue(I18n.Get("mailbox.orders.house_upgrade_already_pending"));
+                    __result = true;
+                    return false;
+                }
             }
             else if (string.Equals(questionAndAnswer, "mariner_Buy", StringComparison.Ordinal))
             {
@@ -9005,920 +8982,6 @@ namespace Pelican4Ever.Modules
             }
 
             return true;
-        }
-
-        // ── Concurrencia ampliada, aforo previo al fundido e interés residencial (TASK-2605 / TASK-2606) ──────────────────────────
-
-        private void OnPeerDisconnected(object? sender, PeerDisconnectedEventArgs e)
-        {
-            long peerId = e.Peer.PlayerID;
-            LocationCapacity.OnPlayerDisconnected(peerId);
-            ResidenceSyncTracker.OnPeerDisconnected(peerId);
-            lastObservedPlayerRoots.Remove(peerId);
-            lastObservedPlayerLocations.Remove(peerId);
-        }
-
-        private static Multiplayer? GetMultiplayerInstance()
-        {
-            game1MultiplayerField ??= AccessTools.Field(typeof(Game1), "multiplayer");
-            return game1MultiplayerField?.GetValue(null) as Multiplayer;
-        }
-
-        private static string GetLocationRootName(GameLocation? location)
-        {
-            if (location == null)
-                return string.Empty;
-
-            Multiplayer? mp = GetMultiplayerInstance();
-            GameLocation? rootLoc = mp?.locationRoot(location)?.Value ?? location.Root?.Value;
-            return rootLoc?.NameOrUniqueName ?? location.NameOrUniqueName ?? string.Empty;
-        }
-
-        private static string GetLocationLabelForHud(string? locationName)
-        {
-            if (string.IsNullOrWhiteSpace(locationName))
-                return string.Empty;
-
-            return GetPlazaLocationLabel(locationName);
-        }
-
-        private static (string? ResidenceSlotId, IReadOnlyCollection<string>? AnnexIds) GetPlayerResidenceSlotAndAnnexes(long playerId)
-        {
-            string? slotId = context?.WorldState.FindResidenceOf(playerId)?.FarmSlotId;
-            if (string.IsNullOrWhiteSpace(slotId) || context == null)
-                return (slotId, null);
-
-            var annexIds = new List<string>();
-            foreach (AnnexAssignment annex in context.WorldState.Annexes.Values)
-            {
-                if (string.Equals(annex.ResidenceSlotId, slotId, StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrWhiteSpace(annex.AnnexId))
-                {
-                    annexIds.Add(annex.AnnexId);
-                }
-            }
-            return (slotId, annexIds);
-        }
-
-        private static int CountLiveOccupantsForCapacity(string? locationName, long excludePlayerId)
-        {
-            if (string.IsNullOrWhiteSpace(locationName) || !Context.IsWorldReady)
-                return 0;
-
-            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            bool skipDedicatedHost = Game1.HasDedicatedHost;
-            int count = 0;
-
-            foreach (Farmer f in Game1.getOnlineFarmers())
-            {
-                if (f == null || f.UniqueMultiplayerID == excludePlayerId)
-                    continue;
-                if (skipDedicatedHost && f.UniqueMultiplayerID == hostId)
-                    continue;
-
-                string loc = f.currentLocation?.NameOrUniqueName ?? string.Empty;
-                if (string.Equals(loc, locationName, StringComparison.OrdinalIgnoreCase))
-                    count++;
-            }
-
-            return count;
-        }
-
-        private static Dictionary<string, int> CollectHostLiveOccupantsMap()
-        {
-            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (!Context.IsWorldReady)
-                return counts;
-
-            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            foreach (Farmer f in Game1.getOnlineFarmers())
-            {
-                if (f == null || f.UniqueMultiplayerID == hostId)
-                    continue;
-
-                string loc = f.currentLocation?.NameOrUniqueName ?? string.Empty;
-                if (string.IsNullOrEmpty(loc))
-                    continue;
-
-                counts.TryGetValue(loc, out int prev);
-                counts[loc] = prev + 1;
-            }
-            return counts;
-        }
-
-        private static void TickConcurrencyWarpClientState()
-        {
-            if (deniedWarpCooldownTicks > 0)
-            {
-                deniedWarpCooldownTicks--;
-                if (deniedWarpCooldownTicks == 0)
-                    deniedWarpTarget = null;
-            }
-
-            if (pendingClientWarpAuth == null || context == null || Context.IsMainPlayer)
-                return;
-
-            long elapsedMs = Environment.TickCount64 - pendingClientWarpAuth.SentAtMs;
-            if (elapsedMs < 2500L)
-                return;
-
-            PendingWarpAuthState timedOut = pendingClientWarpAuth;
-            pendingClientWarpAuth = null;
-
-            long masterId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            if (masterId != 0L)
-            {
-                context.Helper.Multiplayer.SendMessage(
-                    new LocationEntryCancelPayload { AttemptId = timedOut.AttemptId },
-                    ModMessages.LocationEntryCancel,
-                    new[] { context.Manifest.UniqueID },
-                    new[] { masterId });
-            }
-
-            deniedWarpTarget = timedOut.TargetLocation;
-            deniedWarpCooldownTicks = 90;
-            HaltAndNudgeOffWarp();
-            Game1.addHUDMessage(new HUDMessage(
-                I18n.Get("concurrency.location_request_timeout_hud", new { location = GetLocationLabelForHud(timedOut.TargetLocation) }),
-                HUDMessage.error_type));
-        }
-
-        private static void TickConcurrencyHostState()
-        {
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive() || context == null || !Context.IsWorldReady)
-                return;
-
-            DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
-            foreach (Farmer f in Game1.getOnlineFarmers())
-            {
-                if (f == null)
-                    continue;
-
-                string curLocName = f.currentLocation?.NameOrUniqueName ?? string.Empty;
-                if (!string.IsNullOrEmpty(curLocName))
-                    LocationCapacity.ConfirmArrival(f.UniqueMultiplayerID, curLocName, null, nowUtc);
-
-                TrackPlayerLocationObservation(f);
-            }
-
-            if (Game1.otherFarmers.Count > 0 && Game1.ticks - lastOccupancySyncTick >= 60)
-            {
-                BroadcastLocationOccupancySync(nowUtc);
-            }
-        }
-
-        private static void TrackPlayerLocationObservation(Farmer f)
-        {
-            long fid = f.UniqueMultiplayerID;
-            string curLocName = f.currentLocation?.NameOrUniqueName ?? string.Empty;
-            lastObservedPlayerLocations[fid] = curLocName;
-
-            string curRoot = GetLocationRootName(f.currentLocation);
-            if (lastObservedPlayerRoots.TryGetValue(fid, out string? prevRoot) &&
-                string.Equals(prevRoot, curRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            lastObservedPlayerRoots[fid] = curRoot;
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive())
-                return;
-
-            string? slotId = LocationCullingLogic.TryResolveResidenceSlotId(curLocName, curRoot);
-            if (!string.IsNullOrEmpty(slotId))
-                EnsurePeerSyncedWithResidenceSlot(fid, slotId);
-        }
-
-        private static void BroadcastLocationOccupancySync(DateTimeOffset nowUtc)
-        {
-            if (context == null || !Context.IsMainPlayer)
-                return;
-
-            IReadOnlyList<LocationOccupancyInfo> snapshot = LocationCapacity.GetOccupancySnapshot(CollectHostLiveOccupantsMap(), nowUtc);
-            var payload = new LocationOccupancySyncPayload();
-            var sigParts = new List<string>(snapshot.Count);
-
-            foreach (LocationOccupancyInfo item in snapshot)
-            {
-                if (item.CurrentOccupants <= 0 && item.ActiveReservations <= 0)
-                    continue;
-
-                payload.Locations[item.LocationName] = new LocationOccupancyEntryDto
-                {
-                    CurrentOccupants = item.CurrentOccupants,
-                    ActiveReservations = item.ActiveReservations,
-                    Capacity = item.Capacity
-                };
-                sigParts.Add($"{item.LocationName}:{item.CurrentOccupants}:{item.ActiveReservations}:{item.Capacity}");
-            }
-
-            lastOccupancySyncTick = Game1.ticks;
-            string signature = string.Join(";", sigParts);
-            if (string.Equals(signature, lastOccupancySyncSignature, StringComparison.Ordinal))
-                return;
-
-            lastOccupancySyncSignature = signature;
-            context.Helper.Multiplayer.SendMessage(
-                payload,
-                ModMessages.LocationOccupancySync,
-                new[] { context.Manifest.UniqueID });
-        }
-
-        private static void ApplyDirectHomeRedirect(
-            string residenceSlotId,
-            ref LocationRequest locationRequest,
-            ref int tileX,
-            ref int tileY,
-            ref int facingDirectionAfterWarp)
-        {
-            DoorAssignment? assignment = context?.WorldState.Doors.Values
-                .FirstOrDefault(d => string.Equals(d.FarmSlotId, residenceSlotId, StringComparison.OrdinalIgnoreCase));
-            DoorModel? door = RegisteredDoors.FirstOrDefault(d => string.Equals(d.DefaultSlotId, residenceSlotId, StringComparison.OrdinalIgnoreCase));
-
-            if (door != null)
-            {
-                GetResidenceArrivalCoordinates(door, assignment?.FarmType, out tileX, out tileY, out facingDirectionAfterWarp);
-            }
-            else
-            {
-                var template = FarmTemplateCatalog.GetTemplate(assignment?.FarmType);
-                tileX = template.CabinTileX;
-                tileY = template.CabinTileY + 2;
-                facingDirectionAfterWarp = 2;
-            }
-
-            locationRequest = Game1.getLocationRequest(residenceSlotId);
-        }
-
-        private static bool EvaluateLocationCapacityGate(
-            ref LocationRequest locationRequest,
-            ref int tileX,
-            ref int tileY,
-            ref int facingDirectionAfterWarp)
-        {
-            if (context == null || Game1.player == null)
-                return true;
-
-            string targetName = locationRequest.Name ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(targetName))
-                return true;
-
-            string curLocName = Game1.currentLocation?.NameOrUniqueName ?? string.Empty;
-            if (!string.IsNullOrEmpty(curLocName) &&
-                string.Equals(curLocName, targetName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            LocationEntryOrigin origin = CurrentEntryOrigin();
-            if (origin != LocationEntryOrigin.Voluntary)
-                return true;
-
-            long localPlayerId = Game1.player.UniqueMultiplayerID;
-
-            if (Context.IsMainPlayer)
-            {
-                long attemptId = Interlocked.Increment(ref nextWarpAttemptId);
-                var (mySlot, myAnnexes) = GetPlayerResidenceSlotAndAnnexes(localPlayerId);
-                GameLocation? targetLocObj = locationRequest.Location ?? Game1.getLocationFromName(targetName, locationRequest.IsStructure);
-                string? targetRootName = targetLocObj != null ? GetLocationRootName(targetLocObj) : null;
-                int liveOccupants = CountLiveOccupantsForCapacity(targetName, localPlayerId);
-
-                LocationEntryDecision decision = LocationCapacity.TryRequestEntry(
-                    localPlayerId,
-                    targetName,
-                    attemptId,
-                    liveOccupants,
-                    DateTimeOffset.UtcNow,
-                    origin,
-                    curLocName,
-                    mySlot,
-                    myAnnexes,
-                    targetRootName,
-                    context.Config.FarmSlotCount);
-
-                if (!decision.Allowed)
-                {
-                    HaltAndNudgeOffWarp();
-                    Game1.addHUDMessage(new HUDMessage(
-                        I18n.Get("concurrency.location_full_hud", new
-                        {
-                            location = GetLocationLabelForHud(decision.TargetLocationName),
-                            current = decision.OccupiedCount,
-                            capacity = decision.Capacity
-                        }),
-                        HUDMessage.error_type));
-                    return false;
-                }
-
-                if (decision.Exemption == LocationEntryExemption.TransitBridgeToOwnResidence)
-                {
-                    ApplyDirectHomeRedirect(
-                        decision.EffectiveTargetLocationName,
-                        ref locationRequest,
-                        ref tileX,
-                        ref tileY,
-                        ref facingDirectionAfterWarp);
-                    Game1.addHUDMessage(new HUDMessage(
-                        I18n.Get("concurrency.bridge_full_redirect_home_hud", new { bridge = GetLocationLabelForHud(decision.TargetLocationName) }),
-                        HUDMessage.newQuest_type));
-                }
-
-                return true;
-            }
-
-            // Cliente remoto: si esta llamada corresponde a una entrada recién autorizada por el host, dejar continuar el fundido.
-            if (approvedWarpAttemptId != 0 &&
-                string.Equals(approvedEffectiveTarget, targetName, StringComparison.OrdinalIgnoreCase))
-            {
-                approvedWarpAttemptId = 0;
-                return true;
-            }
-
-            if (deniedWarpCooldownTicks > 0 &&
-                string.Equals(deniedWarpTarget, targetName, StringComparison.OrdinalIgnoreCase))
-            {
-                HaltAndNudgeOffWarp();
-                return false;
-            }
-
-            if (pendingClientWarpAuth != null)
-            {
-                Game1.player.Halt();
-                Game1.player.completelyStopAnimatingOrDoingAction();
-                return false;
-            }
-
-            long clientAttemptId = Interlocked.Increment(ref nextWarpAttemptId);
-            pendingClientWarpAuth = new PendingWarpAuthState
-            {
-                AttemptId = clientAttemptId,
-                TargetLocation = targetName,
-                IsStructure = locationRequest.IsStructure,
-                TileX = tileX,
-                TileY = tileY,
-                FacingDirection = facingDirectionAfterWarp,
-                Origin = origin,
-                SentAtMs = Environment.TickCount64
-            };
-
-            Game1.player.Halt();
-            Game1.player.completelyStopAnimatingOrDoingAction();
-
-            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            if (hostId == 0L)
-            {
-                pendingClientWarpAuth = null;
-                return true;
-            }
-
-            context.Helper.Multiplayer.SendMessage(
-                new LocationEntryRequestPayload
-                {
-                    AttemptId = clientAttemptId,
-                    CurrentLocation = curLocName,
-                    TargetLocation = targetName,
-                    IsStructure = locationRequest.IsStructure,
-                    TileX = tileX,
-                    TileY = tileY,
-                    FacingDirection = facingDirectionAfterWarp,
-                    Origin = (int)origin
-                },
-                ModMessages.LocationEntryRequest,
-                new[] { context.Manifest.UniqueID },
-                new[] { hostId });
-
-            return false;
-        }
-
-        private static void HandleLocationEntryRequest(long fromPlayerId, LocationEntryRequestPayload? req)
-        {
-            if (req == null || context == null || !Context.IsMainPlayer)
-                return;
-
-            var (playerSlot, playerAnnexes) = GetPlayerResidenceSlotAndAnnexes(fromPlayerId);
-            GameLocation? targetLocObj = Game1.getLocationFromName(req.TargetLocation, req.IsStructure);
-            string? targetRootName = targetLocObj != null ? GetLocationRootName(targetLocObj) : null;
-            int liveOccupants = CountLiveOccupantsForCapacity(req.TargetLocation, fromPlayerId);
-            LocationEntryOrigin origin = Enum.IsDefined(typeof(LocationEntryOrigin), req.Origin)
-                ? (LocationEntryOrigin)req.Origin
-                : LocationEntryOrigin.Voluntary;
-
-            LocationEntryDecision decision = LocationCapacity.TryRequestEntry(
-                fromPlayerId,
-                req.TargetLocation,
-                req.AttemptId,
-                liveOccupants,
-                DateTimeOffset.UtcNow,
-                origin,
-                req.CurrentLocation,
-                playerSlot,
-                playerAnnexes,
-                targetRootName,
-                context.Config.FarmSlotCount);
-
-            if (decision.Allowed)
-            {
-                string? targetSlot = LocationCullingLogic.TryResolveResidenceSlotId(
-                    decision.EffectiveTargetLocationName,
-                    targetRootName);
-                if (!string.IsNullOrEmpty(targetSlot))
-                    EnsurePeerSyncedWithResidenceSlot(fromPlayerId, targetSlot);
-            }
-
-            context.Helper.Multiplayer.SendMessage(
-                new LocationEntryResponsePayload
-                {
-                    AttemptId = req.AttemptId,
-                    Allowed = decision.Allowed,
-                    TargetLocation = decision.TargetLocationName,
-                    EffectiveTargetLocation = decision.EffectiveTargetLocationName,
-                    IsStructure = req.IsStructure,
-                    TileX = req.TileX,
-                    TileY = req.TileY,
-                    FacingDirection = req.FacingDirection,
-                    OccupiedCount = decision.OccupiedCount,
-                    Capacity = decision.Capacity,
-                    Exemption = (int)decision.Exemption
-                },
-                ModMessages.LocationEntryResponse,
-                new[] { context.Manifest.UniqueID },
-                new[] { fromPlayerId });
-        }
-
-        private static void HandleLocationEntryResponse(LocationEntryResponsePayload? resp)
-        {
-            if (resp == null || Context.IsMainPlayer || pendingClientWarpAuth == null)
-                return;
-
-            if (resp.AttemptId != pendingClientWarpAuth.AttemptId)
-                return;
-
-            PendingWarpAuthState pending = pendingClientWarpAuth;
-            pendingClientWarpAuth = null;
-
-            if (resp.Allowed)
-            {
-                string effectiveTarget = string.IsNullOrWhiteSpace(resp.EffectiveTargetLocation)
-                    ? pending.TargetLocation
-                    : resp.EffectiveTargetLocation;
-                bool isStructure = resp.IsStructure;
-                int tx = resp.TileX;
-                int ty = resp.TileY;
-                int facing = resp.FacingDirection;
-                LocationRequest req;
-
-                if (resp.Exemption == (int)LocationEntryExemption.TransitBridgeToOwnResidence)
-                {
-                    req = Game1.getLocationRequest(effectiveTarget);
-                    ApplyDirectHomeRedirect(effectiveTarget, ref req, ref tx, ref ty, ref facing);
-                    isStructure = false;
-                    Game1.addHUDMessage(new HUDMessage(
-                        I18n.Get("concurrency.bridge_full_redirect_home_hud", new { bridge = GetLocationLabelForHud(resp.TargetLocation) }),
-                        HUDMessage.newQuest_type));
-                }
-                else
-                {
-                    req = Game1.getLocationRequest(effectiveTarget, isStructure);
-                }
-
-                approvedWarpAttemptId = resp.AttemptId;
-                approvedEffectiveTarget = effectiveTarget;
-                Game1.warpFarmer(req, tx, ty, facing);
-                return;
-            }
-
-            deniedWarpTarget = string.IsNullOrWhiteSpace(resp.TargetLocation)
-                ? pending.TargetLocation
-                : resp.TargetLocation;
-            deniedWarpCooldownTicks = 90;
-            HaltAndNudgeOffWarp();
-            Game1.addHUDMessage(new HUDMessage(
-                I18n.Get("concurrency.location_full_hud", new
-                {
-                    location = GetLocationLabelForHud(deniedWarpTarget),
-                    current = resp.OccupiedCount,
-                    capacity = resp.Capacity
-                }),
-                HUDMessage.error_type));
-        }
-
-        private static void HandleLocationEntryCancel(long fromPlayerId, LocationEntryCancelPayload? cancel)
-        {
-            if (cancel == null || !Context.IsMainPlayer)
-                return;
-
-            LocationCapacity.CancelReservation(fromPlayerId, cancel.AttemptId);
-        }
-
-        private static void HandleLocationOccupancySync(LocationOccupancySyncPayload? sync)
-        {
-            if (sync == null || Context.IsMainPlayer)
-                return;
-
-            replicatedLocationOccupancy.Clear();
-            if (sync.Locations == null)
-                return;
-
-            foreach (var kv in sync.Locations)
-            {
-                if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null)
-                    replicatedLocationOccupancy[kv.Key] = kv.Value;
-            }
-        }
-
-        private static void HaltAndNudgeOffWarp()
-        {
-            Farmer? p = Game1.player;
-            if (p == null)
-                return;
-
-            p.Halt();
-            p.completelyStopAnimatingOrDoingAction();
-
-            GameLocation? curLoc = Game1.currentLocation;
-            if (curLoc == null || curLoc.isCollidingWithWarpOrDoor(p.GetBoundingBox(), p) == null)
-                return;
-
-            Vector2 offset = p.FacingDirection switch
-            {
-                0 => new Vector2(0f, 16f),
-                1 => new Vector2(-16f, 0f),
-                2 => new Vector2(0f, -16f),
-                _ => new Vector2(16f, 0f)
-            };
-
-            Rectangle candidateBox = p.GetBoundingBox();
-            candidateBox.Offset((int)offset.X, (int)offset.Y);
-            if (!curLoc.isCollidingPosition(candidateBox, Game1.viewport, isFarmer: true, 0, glider: false, p))
-            {
-                p.Position += offset;
-            }
-        }
-
-        private static void ApplyExtendedConcurrencyServerPatches(Harmony harmony)
-        {
-            if (extendedConcurrencyServerPatchesApplied)
-                return;
-            extendedConcurrencyServerPatchesApplied = true;
-
-            PatchSafe(harmony, "GameServer.sendLocation",
-                AccessTools.Method(typeof(GameServer), "sendLocation", new[] { typeof(long), typeof(GameLocation), typeof(bool) }),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_GameServer_SendLocation)),
-                criticality: PatchCriticality.Integrity);
-
-            PatchSafe(harmony, "Multiplayer.broadcastLocationMessage",
-                AccessTools.Method(typeof(Multiplayer), "broadcastLocationMessage", new[] { typeof(GameLocation), typeof(OutgoingMessage) }),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Multiplayer_BroadcastLocationMessage)),
-                criticality: PatchCriticality.Integrity);
-
-            PatchSafe(harmony, "GameServer.rebroadcastClientMessage",
-                AccessTools.Method(typeof(GameServer), "rebroadcastClientMessage", new[] { typeof(IncomingMessage), typeof(long) }),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_GameServer_RebroadcastClientMessage)),
-                criticality: PatchCriticality.Integrity);
-        }
-
-        private static void ApplyExtendedConcurrencyClientPatches(Harmony harmony)
-        {
-            if (extendedConcurrencyClientPatchesApplied)
-                return;
-            extendedConcurrencyClientPatchesApplied = true;
-
-            PatchSafe(harmony, "Multiplayer.readActiveLocation",
-                AccessTools.Method(typeof(Multiplayer), "readActiveLocation", new[] { typeof(IncomingMessage) }),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Multiplayer_ReadActiveLocation)),
-                finalizer: new HarmonyMethod(typeof(FarmSlotModule), nameof(Finalizer_Multiplayer_ReadActiveLocation)),
-                criticality: PatchCriticality.Integrity);
-
-            PatchSafe(harmony, "Farmer.performPassoutWarp",
-                AccessTools.Method(typeof(Farmer), nameof(Farmer.performPassoutWarp), new[] { typeof(Farmer), typeof(string), typeof(Point), typeof(bool) }),
-                prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Farmer_PerformPassoutWarp)),
-                finalizer: new HarmonyMethod(typeof(FarmSlotModule), nameof(Finalizer_Farmer_PerformPassoutWarp)),
-                criticality: PatchCriticality.Integrity);
-        }
-
-        private static void EnsureClientExtendedConcurrencyPatches()
-        {
-            if (extendedConcurrencyClientPatchesApplied || context == null)
-                return;
-
-            ApplyExtendedConcurrencyClientPatches(context.Harmony);
-        }
-
-        public static void Prefix_Farmer_PerformPassoutWarp(Farmer who, out IDisposable? __state)
-        {
-            __state = who != null && who.IsLocalPlayer && IsExtendedConcurrencyActive()
-                ? BeginForcedEntryOrigin(LocationEntryOrigin.Passout)
-                : null;
-        }
-
-        public static Exception? Finalizer_Farmer_PerformPassoutWarp(Exception? __exception, IDisposable? __state)
-        {
-            __state?.Dispose();
-            return __exception;
-        }
-
-        public static void Prefix_Multiplayer_ReadActiveLocation()
-        {
-            inReadActiveLocationDepth++;
-        }
-
-        public static Exception? Finalizer_Multiplayer_ReadActiveLocation(Exception? __exception)
-        {
-            if (inReadActiveLocationDepth > 0)
-                inReadActiveLocationDepth--;
-            return __exception;
-        }
-
-        private static (
-            bool IsResidence,
-            string? ResidenceSlotId,
-            long? OwnerId,
-            long? TenantId,
-            HashSet<long> OccupantsInRootTree,
-            HashSet<long> PeersWithAuthorizedEntry)
-            ResolveResidenceInterestForRoot(string? locationName, string? rootName)
-        {
-            var emptyOcc = new HashSet<long>();
-            var emptyRes = new HashSet<long>();
-
-            string? slotId = LocationCullingLogic.TryResolveResidenceSlotId(locationName, rootName);
-            if (string.IsNullOrEmpty(slotId) || context == null)
-                return (false, null, null, null, emptyOcc, emptyRes);
-
-            DoorAssignment? door = context.WorldState.Doors.Values
-                .FirstOrDefault(d => string.Equals(d.FarmSlotId, slotId, StringComparison.OrdinalIgnoreCase));
-            AnnexAssignment? annex = !string.IsNullOrEmpty(locationName)
-                ? context.WorldState.FindAnnexById(locationName)
-                : null;
-
-            long? ownerId = door?.OwnerId ?? annex?.OwnerId;
-            long? tenantId = door?.TenantId;
-
-            if ((!ownerId.HasValue || !tenantId.HasValue) && Game1.getLocationFromName(slotId) is GameLocation slotLoc)
-            {
-                ownerId ??= slotLoc.GetFarmOwnerId();
-                tenantId ??= slotLoc.GetFarmTenantId();
-            }
-
-            long currentDay = Game1.MasterPlayer?.stats.DaysPlayed ?? 0;
-            foreach (Farmer f in Game1.getOnlineFarmers())
-            {
-                if (f == null)
-                    continue;
-
-                long fId = f.UniqueMultiplayerID;
-                string? curSlot = f.currentLocation != null
-                    ? LocationCullingLogic.TryResolveResidenceSlotId(
-                        f.currentLocation.NameOrUniqueName,
-                        GetLocationRootName(f.currentLocation))
-                    : null;
-
-                if (!string.IsNullOrEmpty(curSlot) &&
-                    string.Equals(curSlot, slotId, StringComparison.OrdinalIgnoreCase))
-                {
-                    emptyOcc.Add(fId);
-                    continue;
-                }
-
-                // En el instante de conexión (`sendLocation` antes de aparecer el personaje en mapa),
-                // conservar interés sobre su punto de reaparición autorizado dentro de esa residencia.
-                if (f.currentLocation == null)
-                {
-                    string? spawnLoc = !string.IsNullOrWhiteSpace(f.disconnectLocation.Value) && f.disconnectDay.Value == currentDay
-                        ? f.disconnectLocation.Value
-                        : f.lastSleepLocation.Value;
-                    string? spawnSlot = LocationCullingLogic.TryResolveResidenceSlotId(spawnLoc);
-                    if (!string.IsNullOrEmpty(spawnSlot) &&
-                        string.Equals(spawnSlot, slotId, StringComparison.OrdinalIgnoreCase) &&
-                        (door == null || VisitorPermissionLogic.CanEnter(door, fId)))
-                    {
-                        emptyOcc.Add(fId);
-                    }
-                }
-            }
-
-            HashSet<long> reservedPeers = LocationCapacity.GetPeersWithReservationForResidence(slotId, DateTimeOffset.UtcNow);
-            return (true, slotId, ownerId, tenantId, emptyOcc, reservedPeers);
-        }
-
-        private static void SendLocationSnapshotToPeer(long peerId, GameLocation rootLocation, bool forceCurrent = false)
-        {
-            if (!Context.IsMainPlayer || Game1.server == null || rootLocation == null || peerId == 0L)
-                return;
-
-            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            if (peerId == hostId || !Game1.otherFarmers.ContainsKey(peerId))
-                return;
-
-            gameServerSendLocationMethod ??= AccessTools.Method(
-                typeof(GameServer),
-                "sendLocation",
-                new[] { typeof(long), typeof(GameLocation), typeof(bool) });
-            gameServerSendLocationMethod?.Invoke(Game1.server, new object[] { peerId, rootLocation, forceCurrent });
-        }
-
-        private static void EnsurePeerSyncedWithResidenceSlot(long peerId, string? residenceSlotId)
-        {
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive() || string.IsNullOrWhiteSpace(residenceSlotId) || peerId == 0L)
-                return;
-
-            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
-            if (peerId == hostId || !Game1.otherFarmers.ContainsKey(peerId))
-                return;
-
-            var syncedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (GameLocation loc in Game1.locations)
-            {
-                if (loc == null)
-                    continue;
-
-                string rootName = GetLocationRootName(loc);
-                string? locSlot = LocationCullingLogic.TryResolveResidenceSlotId(loc.NameOrUniqueName, rootName);
-                if (!string.Equals(locSlot, residenceSlotId, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                GameLocation rootLoc = GetMultiplayerInstance()?.locationRoot(loc)?.Value ?? loc.Root?.Value ?? loc;
-                string canonicalRootName = rootLoc.NameOrUniqueName;
-                if (!syncedRoots.Add(canonicalRootName))
-                    continue;
-
-                if (ResidenceSyncTracker.NeedsFullSnapshotBeforeDeltas(peerId, canonicalRootName))
-                    SendLocationSnapshotToPeer(peerId, rootLoc, forceCurrent: false);
-            }
-        }
-
-        private static void EnsureInterestedPeersSyncedWithResidenceSlot(string? residenceSlotId)
-        {
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive() || string.IsNullOrWhiteSpace(residenceSlotId))
-                return;
-
-            var interest = ResolveResidenceInterestForRoot(residenceSlotId, residenceSlotId);
-            if (!interest.IsResidence)
-                return;
-
-            var interested = LocationCullingLogic.FilterInterestedPeers(
-                Game1.otherFarmers.Keys,
-                excludeSenderPeerId: null,
-                interest.OwnerId,
-                interest.TenantId,
-                interest.OccupantsInRootTree,
-                interest.PeersWithAuthorizedEntry);
-
-            foreach (long pid in interested)
-                EnsurePeerSyncedWithResidenceSlot(pid, residenceSlotId);
-        }
-
-        public static bool Prefix_GameServer_SendLocation(long peer, GameLocation location, bool force_current)
-        {
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive() || location == null)
-                return true;
-
-            string rootName = GetLocationRootName(location);
-            var interest = ResolveResidenceInterestForRoot(location.NameOrUniqueName, rootName);
-            if (!interest.IsResidence)
-                return true;
-
-            if (force_current ||
-                LocationCullingLogic.ShouldPeerReceiveResidenceRoot(
-                    peer,
-                    interest.OwnerId,
-                    interest.TenantId,
-                    interest.OccupantsInRootTree,
-                    interest.PeersWithAuthorizedEntry))
-            {
-                ResidenceSyncTracker.RecordFullSync(peer, rootName);
-                return true;
-            }
-
-            ConcurrencyMetricsTracker.RecordFilteredResidenceSend(1);
-            return false;
-        }
-
-        public static bool Prefix_Multiplayer_BroadcastLocationMessage(GameLocation loc, OutgoingMessage message)
-        {
-            if (Game1.IsClient || !Context.IsMainPlayer || !IsExtendedConcurrencyActive() || loc == null || Game1.server == null)
-                return true;
-
-            string rootName = GetLocationRootName(loc);
-            var interest = ResolveResidenceInterestForRoot(loc.NameOrUniqueName, rootName);
-            if (!interest.IsResidence)
-                return true;
-
-            var candidatePeers = Game1.otherFarmers.Keys.ToList();
-            if (candidatePeers.Count == 0)
-            {
-                ResidenceSyncTracker.RecordDeltaBroadcast(rootName, Array.Empty<long>());
-                return false;
-            }
-
-            var interestedPeers = LocationCullingLogic.FilterInterestedPeers(
-                candidatePeers,
-                excludeSenderPeerId: null,
-                interest.OwnerId,
-                interest.TenantId,
-                interest.OccupantsInRootTree,
-                interest.PeersWithAuthorizedEntry);
-
-            ResidenceSyncTracker.InvalidateRootForAbsentPeers(rootName, interestedPeers);
-
-            GameLocation rootLoc = GetMultiplayerInstance()?.locationRoot(loc)?.Value ?? loc.Root?.Value ?? loc;
-            foreach (long pid in interestedPeers)
-            {
-                if (ResidenceSyncTracker.NeedsFullSnapshotBeforeDeltas(pid, rootName))
-                    SendLocationSnapshotToPeer(pid, rootLoc, forceCurrent: false);
-
-                Game1.server.sendMessage(pid, message);
-            }
-
-            ResidenceSyncTracker.RecordDeltaBroadcast(rootName, interestedPeers);
-
-            int skipped = candidatePeers.Count - interestedPeers.Count;
-            if (skipped > 0)
-                ConcurrencyMetricsTracker.RecordFilteredResidenceSend(skipped);
-
-            return false;
-        }
-
-        public static bool Prefix_GameServer_RebroadcastClientMessage(IncomingMessage message, long peerID)
-        {
-            if (!Context.IsMainPlayer || !IsExtendedConcurrencyActive() || Game1.server == null || message == null)
-                return true;
-
-            if (peerID != Multiplayer.AllPlayers || (message.MessageType != 6 && message.MessageType != 7))
-                return true;
-
-            byte[]? rawData = message.Data;
-            if (rawData == null || rawData.Length == 0)
-                return true;
-
-            string locName;
-            bool isStructure;
-            try
-            {
-                using var ms = new MemoryStream(rawData, writable: false);
-                using var reader = new BinaryReader(ms);
-                isStructure = reader.ReadByte() != 0;
-                locName = reader.ReadString();
-            }
-            catch
-            {
-                return true;
-            }
-
-            if (string.IsNullOrWhiteSpace(locName))
-                return true;
-
-            GameLocation? locObj = Game1.getLocationFromName(locName, isStructure);
-            string rootName = locObj != null ? GetLocationRootName(locObj) : locName;
-            var interest = ResolveResidenceInterestForRoot(locName, rootName);
-            if (!interest.IsResidence)
-                return true;
-
-            var candidatePeers = Game1.otherFarmers.Keys.Where(k => k != message.FarmerID).ToList();
-            if (candidatePeers.Count == 0)
-            {
-                ResidenceSyncTracker.RecordDeltaBroadcast(rootName, Array.Empty<long>());
-                return false;
-            }
-
-            var interestedPeers = LocationCullingLogic.FilterInterestedPeers(
-                candidatePeers,
-                excludeSenderPeerId: message.FarmerID,
-                interest.OwnerId,
-                interest.TenantId,
-                interest.OccupantsInRootTree,
-                interest.PeersWithAuthorizedEntry);
-
-            ResidenceSyncTracker.InvalidateRootForAbsentPeers(rootName, interestedPeers);
-
-            var outgoing = new OutgoingMessage(message);
-            ConcurrencyMetricsTracker.BeginRebroadcastScope();
-            try
-            {
-                foreach (long pid in interestedPeers)
-                {
-                    if (locObj != null && ResidenceSyncTracker.NeedsFullSnapshotBeforeDeltas(pid, rootName))
-                    {
-                        GameLocation rootLoc = GetMultiplayerInstance()?.locationRoot(locObj)?.Value ?? locObj.Root?.Value ?? locObj;
-                        SendLocationSnapshotToPeer(pid, rootLoc, forceCurrent: false);
-                    }
-
-                    Game1.server.sendMessage(pid, outgoing);
-                }
-            }
-            finally
-            {
-                ConcurrencyMetricsTracker.EndRebroadcastScope();
-            }
-
-            ResidenceSyncTracker.RecordDeltaBroadcast(rootName, interestedPeers);
-
-            int skipped = candidatePeers.Count - interestedPeers.Count;
-            if (skipped > 0)
-                ConcurrencyMetricsTracker.RecordFilteredResidenceSend(skipped);
-
-            return false;
         }
     }
 }
