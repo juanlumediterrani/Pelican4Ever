@@ -81,7 +81,7 @@ namespace Pelican4Ever.Modules
             // 2. Parches en Forest para ampliar el horario del Carro Ambulante los viernes y domingos (GAP-04)
             var cartTranspiler = new HarmonyMethod(typeof(WorldLifeModule), nameof(Transpiler_ExtendCartHours));
             context.Patch("Forest.checkAction", Name, PatchCriticality.Experience,
-                AccessTools.Method(typeof(Forest), nameof(Forest.checkAction)),
+                AccessTools.Method(typeof(Forest), nameof(Forest.checkAction), new[] { typeof(xTile.Dimensions.Location), typeof(xTile.Dimensions.Rectangle), typeof(Farmer) }),
                 transpiler: cartTranspiler);
             context.Patch("Forest.draw", Name, PatchCriticality.Experience,
                 AccessTools.Method(typeof(Forest), nameof(Forest.draw), new[] { typeof(Microsoft.Xna.Framework.Graphics.SpriteBatch) }),

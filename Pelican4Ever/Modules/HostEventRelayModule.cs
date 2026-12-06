@@ -218,7 +218,10 @@ namespace Pelican4Ever.Modules
                 LogLevel.Info);
 
             LocationRequest request = Game1.getLocationRequest(payload.LocationName, isStructure: false);
-            Game1.warpFarmer(request, payload.TileX, payload.TileY, payload.FacingDirection);
+            using (FarmSlotModule.BeginForcedEntryOrigin(LocationEntryOrigin.EventOrFestivalEnd))
+            {
+                Game1.warpFarmer(request, payload.TileX, payload.TileY, payload.FacingDirection);
+            }
         }
 
         private void RunMigrationOrFallback(string origin)
@@ -516,7 +519,10 @@ namespace Pelican4Ever.Modules
                 if (!string.Equals(Game1.currentLocation?.NameOrUniqueName, finished.ReturnLocation, StringComparison.Ordinal))
                 {
                     LocationRequest backRequest = Game1.getLocationRequest(finished.ReturnLocation, isStructure: false);
-                    Game1.warpFarmer(backRequest, finished.ReturnX, finished.ReturnY, finished.ReturnFacing);
+                    using (FarmSlotModule.BeginForcedEntryOrigin(LocationEntryOrigin.EventOrFestivalEnd))
+                    {
+                        Game1.warpFarmer(backRequest, finished.ReturnX, finished.ReturnY, finished.ReturnFacing);
+                    }
                 }
             }
         }

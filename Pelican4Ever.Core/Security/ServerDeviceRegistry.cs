@@ -75,7 +75,7 @@ namespace Pelican4Ever.Core.Security
             {
                 device.Alias = cleanAlias;
                 device.Status = DeviceStatus.Active;
-                if (boundPlayerId > 0)
+                if (boundPlayerId != 0)
                     device.BoundPlayerId = boundPlayerId;
                 device.LastSeenUtc = now;
                 if (!string.IsNullOrEmpty(normIp))
@@ -84,7 +84,7 @@ namespace Pelican4Ever.Core.Security
                     device.DiscordUserId = cleanDiscordUserId;
             }
 
-            if (boundPlayerId > 0)
+            if (boundPlayerId != 0)
             {
                 PlayerRecord record = state.GetOrCreatePlayer(boundPlayerId, cleanAlias);
                 record.OwnerToken = fingerprint;
@@ -149,7 +149,7 @@ namespace Pelican4Ever.Core.Security
         /// </summary>
         public static AuthorizedDevice? GetDeviceByPlayerId(ServerWorldState state, long playerId)
         {
-            if (state?.AuthorizedDevices == null || playerId <= 0)
+            if (state?.AuthorizedDevices == null || playerId == 0)
                 return null;
 
             return state.AuthorizedDevices.Values.FirstOrDefault(d =>

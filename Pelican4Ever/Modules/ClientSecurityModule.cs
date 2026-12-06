@@ -96,9 +96,10 @@ namespace Pelican4Ever.Modules
                 ctx.Monitor.Log($"[ClientSecurity] Huella ECDSA del dispositivo: {shortFp} (completa en data/device_key.json).", LogLevel.Info);
             }
             Admission.Configure(
-                ctx.Config.MaxConcurrentPlayers,
+                ctx.Config.EffectiveMaxConcurrentPlayers,
                 ctx.Config.AdmissionQueueCapacity,
-                ctx.Config.ReconnectGraceMinutes);
+                ctx.Config.ReconnectGraceMinutes,
+                ctx.Config.ExtendedConcurrency);
 
             // Eventos de ciclo de vida y multijugador
             ctx.Helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
@@ -151,9 +152,11 @@ namespace Pelican4Ever.Modules
             pendingUnclaimedOffers.Clear();
             Admission.ClearAll();
             Admission.Configure(
-                context.Config.MaxConcurrentPlayers,
+                context.Config.EffectiveMaxConcurrentPlayers,
                 context.Config.AdmissionQueueCapacity,
-                context.Config.ReconnectGraceMinutes);
+                context.Config.ReconnectGraceMinutes,
+                context.Config.ExtendedConcurrency);
+            ApplyMultiplayerConcurrencySettings();
 
             LoadAndMergePairingSidecar();
             SyncServerTokensFromWorldState();
@@ -1346,6 +1349,7 @@ namespace Pelican4Ever.Modules
                 Name,
                 PatchCriticality.Integrity,
                 AccessTools.Method(typeof(LidgrenServer), nameof(LidgrenServer.initialize)),
+                postfix: new HarmonyMethod(typeof(ClientSecurityModule), nameof(Postfix_LidgrenServer_Initialize)),
                 transpiler: new HarmonyMethod(typeof(ClientSecurityModule), nameof(Transpile_LidgrenServer_Initialize)));
             allOk &= ctx.Patch(
                 "Server.onDisconnect",
@@ -1579,7 +1583,27 @@ namespace Pelican4Ever.Modules
         {
             if (context == null)
                 return vanillaMax;
-            return Math.Max(1, context.Config.MaxConcurrentPlayers + context.Config.AdmissionQueueCapacity);
+            return Math.Max(1, context.Config.EffectiveMaxConcurrentPlayers + context.Config.AdmissionQueueCapacity);
+        }
+
+        public static void Postfix_LidgrenServer_Initialize()
+        {
+            ApplyMultiplayerConcurrencySettings();
+        }
+
+        private static void ApplyMultiplayerConcurrencySettings()
+        {
+            if (context == null)
+                return;
+
+            Multiplayer? multiplayer = AccessTools.Field(typeof(Game1), "multiplayer")?.GetValue(null) as Multiplayer;
+            if (multiplayer == null)
+                return;
+
+            multiplayer.playerLimit = context.Config.EffectiveMaxConcurrentPlayers;
+            multiplayer.farmerDeltaBroadcastPeriod = context.Config.ExtendedConcurrency
+                ? context.Config.FarmerDeltaBroadcastPeriod
+                : 3;
         }
 
         public static IEnumerable<CodeInstruction> Transpile_LidgrenServer_Initialize(IEnumerable<CodeInstruction> instructions)
@@ -1745,6 +1769,7 @@ namespace Pelican4Ever.Modules
             string connectionId,
             Action<OutgoingMessage> sendMessage)
         {
+            ConcurrencyMetricsTracker.MarkConnectionHandshakeStart(connectionId);
             SyncServerTokensFromWorldState();
 
             string verifiedFingerprint = string.Empty;
@@ -1912,6 +1937,7 @@ namespace Pelican4Ever.Modules
             }
 
             long farmhandId = farmer.Value.UniqueMultiplayerID;
+            ConcurrencyMetricsTracker.BindConnectionToPlayer(connectionId, farmhandId);
             if (!Game1.netWorldState.Value.farmhandData.TryGetValue(farmhandId, out Farmer? serverFarmer) || serverFarmer == null)
             {
                 context?.Monitor.Log($"[ClientSecurity] El peón {farmhandId} pedido por la conexión {connectionId} ya no existe; se reenvía la lista.", LogLevel.Warn);

@@ -2812,3 +2812,85 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   * **Criterios de aceptación:**
     1. Ninguno de esos valores cambia en un residente por lo que haga el otro.
     2. La ficha del jugador (`SkillsPage`, `InventoryPage`) muestra a cada uno sus propios valores.
+
+---
+
+<a id="concurrencia-v06"></a>
+### Épica 30 (v0.6): Concurrencia Ampliada, Aforo por Mapa y Replicación Residencial por Receptor ([ADR-0011](docs/adr/0011-extended-concurrency-interest-management.md))
+
+> **Objetivo:** Soportar **24, 32, 48 y 64 clientes remotos** de forma incremental separando límite global del servidor y aforo por mapa previo al fundido, reduciendo el tráfico residencial mediante replicación por receptor/raíz y verificando cada escalón con telemetría en vivo.
+>
+> **Equivalencia histórica y base integrada:** El borrador inicial sobre `0.5.1` nombraba estas tareas como `TASK-2601..2612`. Como `main` ya asignó Épica 26–29 (`0.5.8`–`0.5.10`), la serie queda consolidada como **Épica 30 (`TASK-3001..3013`)** sobre `main` (`0.5.9`/`0.5.10`, `b63edbe`). Informe base anterior: [`docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md`](docs/verifications/v0.5-residence-scaling-verification-2026-11-17.md).
+
+- [ ] **TASK-3001 · Instrumentación y línea base (antes `TASK-2601`)**
+  * **Prioridad:** Alta. **Dependencia:** base de residencias y admisión de `main`.
+  * Reutilizar las métricas de guardado de `LoadMetricsTracker`. En ventanas de 10 s recoger mensajes y bytes por tipo y receptor, de dónde proceden (host o reenvío), subida efectiva del transporte, tamaño y antigüedad del pendiente más viejo por conexión. Medir el trabajo del tick (mediana, p95 y máximo), el recorrido y serialización de raíces, ocupación por mapa, CPU, memoria y tiempo de entrada hasta poder jugar. Exponer resultados en consola y `AdminApi`, y medir el coste de la propia captura.
+  * **Aceptación:** tabla con 2, 8 y 16 clientes, condiciones del ensayo y capturas comparables con y sin instrumentación (sobrecoste ≤ 1 % en tick bajo igual carga).
+  * **Progreso:** *Verificado en laboratorio local hasta `8` y `16` clientes reales (2026-12-06; `tick_p95` `3,639 ms` y `6,343 ms`, sobrecoste de captura `0,117 %–0,346 %` <= 1 %); ver [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md). Falta serie dedicada a `2` clientes y banco distribuido >16.*
+
+- [ ] **TASK-3002 · Banco reproducible con clientes reales (antes `TASK-2602`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3001`.
+  * Lanzador reproducible con identidades de laboratorio, modo headless exclusivo de cliente de laboratorio sin afectar al render del host, y al menos un observador visible.
+  * **Aceptación:** mantener 16+ clientes SMAPI activos durante 30 min registrando cadencia de bots, límite por máquina y observador visible.
+  * **Progreso:** *Ejecutado con `16` clientes SMAPI reales + observador visible `c01` en `Xephyr :98` (2026-12-06; techo físico local `16` a `~1,21–1,44 GiB` RAM/cliente; corregidos `device_key.json` por bot, `ClientLabHeadlessRendering: False` y `AdminApiModule` ocupación en vivo en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md)). Pendiente corrida continua de `30 min` y >16 en equipo separado.*
+
+- [ ] **TASK-3003 · Activación y capacidad efectiva de admisión (antes `TASK-2603`)**
+  * **Prioridad:** Alta. **Dependencia:** base `AdmissionLogic` / `IdleKickLogic` / `ServerConfig`.
+  * Incorporar `ExtendedConcurrency=false`, `DefaultLocationCapacity=16`, `LocationCapacityOverrides={}`, validación `1..16` / `1..64` de `MaxConcurrentPlayers`, `EnableConcurrencyInstrumentation`, `FarmerDeltaBroadcastPeriod` y `ClientLabHeadlessRendering` propagados a configuración, transporte Lidgren, cola de admisión e inactividad (`IdleKick`).
+  * **Aceptación:** cliente 17 entra con capacidad 24 y el 25 pasa a cola; regla `> capacidad/2` arranca en 13; rasgo apagado rechaza >16 y mantiene intactas las pruebas base.
+  * **Progreso:** *Implementado, cubierto por pruebas unitarias y validado hasta `16` clientes + protección de `UniqueMultiplayerID` negativos en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md) (2026-12-06). Pendiente prueba en vivo `#17`/`#25` en hardware distribuido.*
+
+- [ ] **TASK-3004 · Control a 24 con el protocolo base (antes `TASK-2604`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3001`, `TASK-3002`, `TASK-3003`.
+  * Ejecutar los tres guiones (vecinos repartidos en residencias, reunión en movimiento en `Town`/`Farm`, y transiciones con festival, viajes, reconexión, checkpoint y cambio de día) a 24 clientes sin filtrado residencial para fijar referencia.
+  * **Progreso:** *Referencia local tomada a `16` clientes sin filtrar (`16_clients_baseline` en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md)); escalón `24` detenido en `c17` por techo de RAM del equipo local (`MemAvailable=459,1 MiB`), pendiente de banco distribuido.*
+
+- [ ] **TASK-3005 · Reserva de entrada al mapa antes del fundido (antes `TASK-2605`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3003`.
+  * Resolver en `LocationCapacityLogic` destino efectivo, reescrituras vanilla, aislamiento de festivales, categorías de minas/Volcán/Caverna Calavera, compatibilidad con `DoorSlotOverrides`, reserva atómica previa al fundido (TTL 15 s) conservando `LocationRequest` y offsets originales, exenciones forzadas (`Passout`, `DayRolloverWake`, `ResidenceEviction`, `EventOrFestivalEnd`, `AdminTeleport`, `warpingForForcedRemoteEvent`, `killScreen`, `newDay`) y ocupación replicada (`/aforo`, badges).
+  * **Aceptación:** solo 1 plaza concedida en empate a 15/16, denegación limpia conservando control y cobertura real de exenciones y puentes llenos en sesión multi-cliente.
+  * **Progreso:** *Verificado en vivo con `4` bots para `Saloon` (`2/2` + HUD + snapshot REST en vivo), `/aforo` y redirección `Bridge_1` (`1/1` → `Pelican4Ever_Farm_05`) en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md) (2026-12-06); pendientes exenciones de desmayo/festival bajo >16 jugadores.*
+
+- [ ] **TASK-3006 · Replicación residencial por raíz y por receptor (antes `TASK-2606`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3004`.
+  * En `LocationCullingLogic`, `ResidenceRootSyncTracker` y `FarmSlotModule.Concurrency`, enviar y mantener interés por raíz de red, evitar autoinvalidación del emisor (`RecordClientDeltaRebroadcast`), omitir tipo 6 redundante tras tipo 3 (`ShouldSkipRedundantDeltaAfterFullSync`), reenlazar interiores huérfanos en `Postfix_Multiplayer_ReadActiveLocation`, instanciar marcadores de anexos para visitantes y contar granjeros en el árbol de edificios.
+  * **Aceptación:** tercero fuera no recibe tráfico residencial ajeno; visitante en edificio conserva sincronía con host tras ausencia y reingreso; comparativa medida frente a `TASK-3004` bajo SMAPI 4.5.2.
+  * **Progreso:** *Verificado en vivo (2026-12-06) en funcionalidad (`4` clientes, `Beach`/`Farm=0`, reingreso `Farm_01=3` sin autoinvalidación) y A/B a `16` clientes (`Type 6` `-98,61 %`, `47 086,2` → `652,4 B/s`, `31 725` envíos filtrados en `120 s` + checkpoint/recarga limpia) en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md); pendiente comparativa A/B a `24+`.*
+
+- [ ] **TASK-3007 · Decisión sobre los deltas de personajes remotos (antes `TASK-2607`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3006`.
+  * Comparar control y filtro residencial para decidir si el tipo 0 requiere candidatos A, B o C o se conserva el protocolo base por escalón.
+  * **Progreso:** *Observado `Type 0` en `106,4–137,5 KB/s` a `16` clientes (`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`); decisión por escalones `24`–`64` pendiente en banco distribuido.*
+
+- [ ] **TASK-3008 · Implementación del candidato de personajes, si procede (antes `TASK-2608`)**
+  * **Prioridad:** Condicionada a `TASK-3007`. **Dependencia:** selección documentada de A, B o C.
+  * Implementar exclusivamente la variante elegida si `TASK-3007` la justifica; en caso contrario queda diferida.
+  * **Progreso:** *Pendiente (condicionada a resultados de `TASK-3007`).*
+
+- [ ] **TASK-3009 · Capacidad de reunión y medidas por mapa (antes `TASK-2609`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3005`, `TASK-3006` (y `TASK-3008` si aplica).
+  * Ensayar por separado `Town`, `Farm`, puentes, festivales, interiores y minas por encima de 16 clientes (`FarmerDeltaBroadcastPeriod=6` si aplica) y publicar tabla de aforos por mapa.
+  * **Progreso:** *Medido `Town` reunido a `16` clientes (`tick p95 = 2,505 ms`) en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md); pendiente >16 clientes por mapa en banco distribuido.*
+
+- [ ] **TASK-3010 · Festivales, transiciones y persistencia (antes `TASK-2610`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3005`, `TASK-3006`.
+  * Ensayar tandas, minijuegos, comprobaciones de «todos listos», fin de evento con destinos saturados, checkpoint frente a `CheckpointMaxDurationMs`, rollover frente al presupuesto de 120 s de ADR-0010 y recarga verificada.
+  * **Progreso:** *Medidos checkpoint bajo carga de `16` clientes (`totalMs=8 508 ms`, recuperación `20 s`, `max_queued=0`) y recarga limpia (`193/193` parches, `0` errores) en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md); pendientes festivales y rollover >16 clientes.*
+
+- [ ] **TASK-3011 · Veredicto por escalón y guía del host (antes `TASK-2611`)**
+  * **Prioridad:** Alta. **Dependencias:** `TASK-3007`, `TASK-3009`, `TASK-3010` (más `TASK-3008` si procede).
+  * Ejecutar incrementalmente 24, 32, 48 y 64 clientes (`tick p95 <= 16 ms` durante 30 min sin crecimiento sostenido de cola) y publicar guía operativa.
+  * **Progreso:** *Pendiente de ejecución en banco distribuido (`24`, `32`, `48`, `64` clientes / `30 min`).*
+
+- [ ] **TASK-3012 · Internacionalización, verificación en vivo y versión 0.6.0 (antes `TASK-2612`)**
+  * **Prioridad:** Alta. **Dependencia:** `TASK-3011`.
+  * Completar mensajes en ES/EN/ZH, compatibilidad `ADR-0012`, documentación viva y verificación en vivo con jugadores reales para pasar de `0.6.0-dev` a `0.6.0`.
+  * **Progreso:** *Implementado (`0.6.0-dev`, `MinCompatibleClientVersion=0.6.0`, i18n ES/EN/ZH y pruebas) más primera verificación multi-cliente local en [`docs/verifications/v0.6-concurrency-lab-2026-12-06.md`](docs/verifications/v0.6-concurrency-lab-2026-12-06.md); `ADR-0011` permanece `Propuesto` hasta validar >16 clientes / 30 min.*
+
+- [x] **TASK-3013 · Rebase sobre `main` (`0.5.9`/`0.5.10`), cierre de los 14 huecos de arquitectura/protocolo y paridad ADR-0012/ADR-0014**
+  * **Prioridad:** Alta. **Dependencias:** `main` (`b63edbe`), rama `feat/v0.6-extended-concurrency` (`d2e0733`).
+  * **Criterios de aceptación:**
+    1. Merge limpio de `main` preservando `OfflineStaminaRegenLogic`, co-residencia ([ADR-0014](docs/adr/0014-coresidencia-propiedad-compartida-y-progreso-individual.md)), exportador TMX y compatibilidad sin retrocesos.
+    2. Cierre completo de los 14 huecos en Core, Mod, API REST, i18n, Tests y Brain (`ADR-0011` + `host-api.md` + `AGENTS.md` + `verify_brain.py`).
+    3. `dotnet build` (`0` advertencias), `dotnet test`, `verify_brain.py` y `calc_min_client_version.py` en verde.
+  * **Resolución:** Integrado en worktree limpio manteniendo intacto el WIP local de `main`; implementados parciales de `FarmSlotModule.Concurrency.cs` y `ClientLabRenderModule.cs`, resueltos los 14 huecos y actualizados tests y Brain manteniendo `ADR-0011` en `Propuesto` hasta ejecutar el banco en vivo.

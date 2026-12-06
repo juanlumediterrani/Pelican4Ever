@@ -405,5 +405,13 @@
   "residence.marriage.need_residence": "在结婚或邀请室友同住之前，你需要先在鹈鹕镇认领一处属于自己的住所。",
   "admission.queue_position": "服务器已满。您的排队位置：{{position}}/{{capacity}}。",
   "admission.queue_full": "服务器和等待队列均已满，请稍后再试。",
-  "idle.warning_hud": "挂机警告：如果您继续保持不活跃，将在 {{minutes}} 分钟后被断开连接。"
+  "idle.warning_hud": "挂机警告：如果您继续保持不活跃，将在 {{minutes}} 分钟后被断开连接。",
+  "concurrency.location_full_hud": "{{location}} 当前人数已满（{{current}}/{{capacity}}），请稍后再试。",
+  "concurrency.location_request_timeout_hud": "等待进入 {{location}} 的服务器确认超时，请重试。",
+  "concurrency.bridge_full_redirect_home_hud": "{{bridge}} 当前人数已满，已直接送你返回住所。",
+  "concurrency.action_restricted_hud": "当前在 {{location}} 中暂时限制执行此操作。",
+  "concurrency.occupancy_command_help": "显示当前地图的占用人数与容量上限（/aforo 或 /occupancy）",
+  "concurrency.occupancy_disabled": "此服务器未启用扩展并发与地图人数上限。",
+  "concurrency.occupancy_empty": "当前没有已记录占用人数的地图。",
+  "concurrency.occupancy_header": "当前地图占用（服务器上限 {{limit}} 名客户端）："
 }

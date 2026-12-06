@@ -94,7 +94,7 @@ namespace Pelican4Ever.Core.Networking
         /// Revisión del protocolo de saludo cliente ↔ host (<c>Pelican4Ever/ClientProtocol</c>).
         /// Cualquier incremento aquí obliga a elevar <see cref="MinCompatibleClientVersion"/> a la release actual.
         /// </summary>
-        public const string ProtocolRevision = "1";
+        public const string ProtocolRevision = "2";
 
         /// <summary>
         /// Versión mínima de <c>Pelican 4Ever</c> exigida al cliente para entrar a este servidor.
@@ -116,12 +116,21 @@ namespace Pelican4Ever.Core.Networking
         /// lo que muestran <c>SkillsPage</c> / <c>InventoryPage</c> (piso de mina y ganancias propias) y, en el host, suma a
         /// <c>stats.IndividualMoneyEarned</c> los envíos de vecinos desconectados. Ninguno toca protocolo ni reglas.
         /// </para>
+        /// <para>
+        /// <b>Cálculo v0.6.0 (base 0.5.8, ADR-0011 + ADR-0012):</b> elevada a <c>0.6.0</c> e incrementado
+        /// <see cref="ProtocolRevision"/> a <c>"2"</c> por cambio de serie Minor, nuevos mensajes de admisión/ocupación
+        /// por mapa en <c>DoorModels.cs</c> (<c>LocationEntryRequest</c>/<c>Response</c>/<c>Cancel</c>/<c>LocationOccupancySync</c>,
+        /// campos de concurrencia y <c>FarmerDeltaBroadcastPeriod</c> en <c>SyncDoorsPayload</c>), reglas de aforo/culling en
+        /// <c>Core/World</c> (<c>LocationCapacityLogic</c>, <c>ResidenceRootSyncTracker</c>) y aumento de capacidad en
+        /// <c>AdmissionLogic.cs</c>.
+        /// </para>
         /// </summary>
-        public static readonly SemVer MinCompatibleClientVersion = new(0, 5, 8);
+        public static readonly SemVer MinCompatibleClientVersion = new(0, 6, 0);
 
         private static readonly HashSet<string> HostOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
         {
             "Pelican4Ever/PelicanApi.cs",
+            "Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs",
             "Pelican4Ever/Framework/SystemdWatchdogService.cs",
             "Pelican4Ever/Modules/AdminApiModule.cs",
             "Pelican4Ever/Modules/AnnexReviewModule.cs",
@@ -143,6 +152,7 @@ namespace Pelican4Ever.Core.Networking
         private static readonly HashSet<string> ClientUiSafeFiles = new(StringComparer.OrdinalIgnoreCase)
         {
             "Pelican4Ever/Framework/AndroidMenuCompat.cs",
+            "Pelican4Ever/Modules/ClientLabRenderModule.cs",
             "Pelican4Ever/Modules/ModToggleModule.cs",
         };
 

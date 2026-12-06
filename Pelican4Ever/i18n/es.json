@@ -405,5 +405,13 @@
   "residence.marriage.need_residence": "Necesitas tener tu propia residencia reclamada en Pueblo Pelícano antes de casarte o invitar a alguien a vivir contigo.",
   "admission.queue_position": "Servidor lleno. Tu posición en la cola de espera: {{position}}/{{capacity}}.",
   "admission.queue_full": "El servidor y la cola de espera están llenos. Inténtalo más tarde.",
-  "idle.warning_hud": "Aviso de inactividad: serás desconectado en {{minutes}} min si no realizas ninguna acción."
+  "idle.warning_hud": "Aviso de inactividad: serás desconectado en {{minutes}} min si no realizas ninguna acción.",
+  "concurrency.location_full_hud": "{{location}} está lleno ahora mismo ({{current}}/{{capacity}}). Inténtalo más tarde.",
+  "concurrency.location_request_timeout_hud": "Se agotó la espera para entrar en {{location}}. Inténtalo de nuevo.",
+  "concurrency.bridge_full_redirect_home_hud": "{{bridge}} está lleno; regresando directamente a tu residencia.",
+  "concurrency.action_restricted_hud": "Esta acción está restringida temporalmente en {{location}}.",
+  "concurrency.occupancy_command_help": "Muestra la ocupación y aforo actual de los mapas (/aforo o /occupancy)",
+  "concurrency.occupancy_disabled": "La concurrencia ampliada y el aforo por mapa no están activos en este servidor.",
+  "concurrency.occupancy_empty": "No hay mapas con ocupación activa registrada en este momento.",
+  "concurrency.occupancy_header": "Aforo actual por mapa (límite del servidor: {{limit}} clientes):"
 }

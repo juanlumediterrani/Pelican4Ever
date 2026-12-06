@@ -4,10 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Pelican4Ever.Core.Admin;
+using Pelican4Ever.Core.Config;
 using Pelican4Ever.Core.Players;
 using Pelican4Ever.Core.World;
 using Pelican4Ever.Framework;
@@ -37,7 +39,7 @@ namespace Pelican4Ever.Modules
     /// Gestiona los huecos de granja (Pelican4Ever_Farm_01..16), selección de plantillas de mapa (TASK-602),
     /// culling dinámico de red para granjas inactivas (TASK-603) y las puertas de acceso residenciales (TASK-601).
     /// </summary>
-    public sealed class FarmSlotModule : IModule
+    public sealed partial class FarmSlotModule : IModule
     {
         private static ModContext? context;
         private static bool welcomeNotified;
@@ -95,9 +97,12 @@ namespace Pelican4Ever.Modules
                 ApplyNitvPatches(ctx.Harmony);
             };
 
+            ConfigureLocationCapacity();
+
             // Mensajes y sincronización multijugador (en host y peones)
             ctx.Helper.Events.Multiplayer.ModMessageReceived += OnModMessageReceived;
             ctx.Helper.Events.Multiplayer.PeerContextReceived += OnPeerContextReceived;
+            ctx.Helper.Events.Multiplayer.PeerDisconnected += OnPeerDisconnected;
 
             ApplyHarmonyPatches(ctx.Harmony);
             new PrivateFarmCaves(ctx).Register();
@@ -1835,6 +1840,8 @@ namespace Pelican4Ever.Modules
                 // TASK-903: Asegurar ubicaciones de anexos adquiridos, sus mapas 40×32 y su propiedad/política heredada
                 EnsureAllAnnexLocations();
 
+                ResetHostConcurrencyStateOnSaveLoaded();
+
                 // Sincronizar catálogo inicial de residencias y anexos con todos los peones
                 BroadcastDoorsSync();
 
@@ -1845,6 +1852,8 @@ namespace Pelican4Ever.Modules
             }
             else
             {
+                ResetClientConcurrencyStateOnSaveLoaded();
+
                 // Cliente: pedir al host el estado más actualizado de residencias
                 context?.Helper.Multiplayer.SendMessage(
                     string.Empty,
@@ -1905,6 +1914,7 @@ namespace Pelican4Ever.Modules
             welcomeNotified = false;
             pendingResidenceWakeSlotId = null;
             pendingEvictionCheck = false;
+            ResetConcurrencyStateOnReturnToTitle();
             RefreshSlotLocationData();
         }
 
@@ -2541,8 +2551,10 @@ namespace Pelican4Ever.Modules
 
         private void OnPlayerWarped(object? sender, WarpedEventArgs e)
         {
-            if (!e.IsLocalPlayer || context == null)
+            if (!e.IsLocalPlayer || context == null || Game1.player == null)
                 return;
+
+            OnLocalPlayerWarpedConcurrency(e);
 
             EvictLocalPlayerIfUnauthorized();
 
@@ -2684,16 +2696,26 @@ namespace Pelican4Ever.Modules
                 : ResidenceInteriorLogic.BedPlacement;
 
             context?.Monitor.Log($"[FarmSlotModule] Residencia {home} no cargada al despertar; viajando a la cama.", LogLevel.Debug);
-            Game1.warpFarmer(home, wakeSpot.TargetX, wakeSpot.TargetY, false);
+            using (BeginForcedEntryOrigin(LocationEntryOrigin.DayRolloverWake))
+            {
+                Game1.warpFarmer(home, wakeSpot.TargetX, wakeSpot.TargetY, false);
+            }
         }
 
         private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
-            if (!e.IsMultipleOf(4) || !Context.IsWorldReady || context == null)
+            if (!Context.IsWorldReady || context == null)
+                return;
+
+            TickConcurrencyWarpClientState();
+
+            if (!e.IsMultipleOf(4))
                 return;
 
             if (pendingEvictionCheck && !Game1.isWarping && !Game1.globalFade)
                 EvictLocalPlayerIfUnauthorized();
+
+            TickConcurrencyHostState();
 
             if (unclaimedCheckCooldown > 0)
             {
@@ -3580,6 +3602,18 @@ namespace Pelican4Ever.Modules
                         cheatsOnly: false
                     );
                 }
+                if (!ChatCommands.Exists("aforo"))
+                {
+                    ChatCommands.Register(
+                        "aforo",
+                        HandleOccupancyChatCommand,
+                        _ => I18n.Get("concurrency.occupancy_command_help"),
+                        new[] { "occupancy" },
+                        mainOnly: false,
+                        multiplayerOnly: false,
+                        cheatsOnly: false
+                    );
+                }
                 chatCommandsRegistered = true;
             }
             catch (Exception ex)
@@ -3843,6 +3877,8 @@ namespace Pelican4Ever.Modules
                     byte[] snapshot = multiplayer.writeObjectFullBytes(multiplayer.locationRoot(farm), e.FromPlayerID);
                     context.Helper.Multiplayer.SendMessage(snapshot, ModMessages.SyncAnnexLocation,
                         new[] { context.Manifest.UniqueID }, new[] { e.FromPlayerID });
+                    if (IsExtendedConcurrencyActive())
+                        ResidenceSyncTracker.RecordFullSync(e.FromPlayerID, farm.NameOrUniqueName);
                 }
             }
             else if (e.Type == ModMessages.SyncAnnexLocation && !Context.IsMainPlayer
@@ -3888,6 +3924,7 @@ namespace Pelican4Ever.Modules
                         // mapas porque la firma incluye la tabla aplicada.
                         context.Config.DoorSlotOverrides = payload.DoorSlotOverrides ?? new();
                         ApplyDoorSlotOverrides(context.Config.DoorSlotOverrides);
+                        ApplyHostSyncedConcurrencyConfig(payload);
                     }
 
                     context.WorldState.Doors.Clear();
@@ -3960,6 +3997,7 @@ namespace Pelican4Ever.Modules
 
                     context.Monitor.Log($"[FarmSlotModule] Sincronización de residencias recibida del host ({context.WorldState.Doors.Count} ocupadas, {context.WorldState.Annexes.Count} anexos).", LogLevel.Info);
                     RefreshSlotLocationData();
+                    EnsureClientVisitorAnnexStubs(myDoor);
 
                     // Los anexos de la residencia que aún no existen en este cliente se piden al host para poder
                     // construir o comprar animales en ellos (TASK-2011 / TASK-2306).
@@ -3984,21 +4022,50 @@ namespace Pelican4Ever.Modules
                     EvictLocalPlayerIfUnauthorized();
                 }
             }
+            else if (e.Type == ModMessages.LocationEntryRequest && Context.IsMainPlayer)
+            {
+                HandleLocationEntryRequest(e.FromPlayerID, e.ReadAs<LocationEntryRequestPayload>());
+            }
+            else if (e.Type == ModMessages.LocationEntryResponse && !Context.IsMainPlayer
+                && e.FromPlayerID == Game1.MasterPlayer?.UniqueMultiplayerID)
+            {
+                HandleLocationEntryResponse(e.ReadAs<LocationEntryResponsePayload>());
+            }
+            else if (e.Type == ModMessages.LocationEntryCancel && Context.IsMainPlayer)
+            {
+                HandleLocationEntryCancel(e.FromPlayerID, e.ReadAs<LocationEntryCancelPayload>());
+            }
+            else if (e.Type == ModMessages.LocationOccupancySync && !Context.IsMainPlayer
+                && e.FromPlayerID == Game1.MasterPlayer?.UniqueMultiplayerID)
+            {
+                HandleLocationOccupancySync(e.ReadAs<LocationOccupancySyncPayload>());
+            }
+        }
+
+        private static SyncDoorsPayload BuildSyncDoorsPayload()
+        {
+            return new SyncDoorsPayload
+            {
+                Doors = new Dictionary<string, DoorAssignment>(context!.WorldState.Doors),
+                Annexes = new Dictionary<string, AnnexAssignment>(context.WorldState.Annexes),
+                Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
+                FarmSlotCount = context.Config.FarmSlotCount,
+                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
+                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new()),
+                ExtendedConcurrency = context.Config.ExtendedConcurrency,
+                DefaultLocationCapacity = context.Config.DefaultLocationCapacity,
+                LocationCapacityOverrides = new Dictionary<string, int>(
+                    context.Config.LocationCapacityOverrides ?? new(),
+                    StringComparer.OrdinalIgnoreCase),
+                FarmerDeltaBroadcastPeriod = context.Config.FarmerDeltaBroadcastPeriod
+            };
         }
 
         public static void BroadcastDoorsSync()
         {
             if (context == null || !Context.IsMainPlayer) return;
 
-            var payload = new SyncDoorsPayload
-            {
-                Doors = new Dictionary<string, DoorAssignment>(context.WorldState.Doors),
-                Annexes = new Dictionary<string, AnnexAssignment>(context.WorldState.Annexes),
-                Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
-                FarmSlotCount = context.Config.FarmSlotCount,
-                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
-                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new())
-            };
+            SyncDoorsPayload payload = BuildSyncDoorsPayload();
 
             context.Helper.Multiplayer.SendMessage(
                 payload,
@@ -4011,15 +4078,7 @@ namespace Pelican4Ever.Modules
         {
             if (context == null || !Context.IsMainPlayer) return;
 
-            var payload = new SyncDoorsPayload
-            {
-                Doors = new Dictionary<string, DoorAssignment>(context.WorldState.Doors),
-                Annexes = new Dictionary<string, AnnexAssignment>(context.WorldState.Annexes),
-                Players = new Dictionary<long, PlayerRecord>(context.WorldState.Players),
-                FarmSlotCount = context.Config.FarmSlotCount,
-                BypassMinecartUnlockRequirement = context.Config.BypassMinecartUnlockRequirement,
-                DoorSlotOverrides = new Dictionary<string, string>(context.Config.DoorSlotOverrides ?? new())
-            };
+            SyncDoorsPayload payload = BuildSyncDoorsPayload();
 
             context.Helper.Multiplayer.SendMessage(
                 payload,
@@ -4144,6 +4203,8 @@ namespace Pelican4Ever.Modules
 
             // Sincronizar inmediatamente a todos los peones
             BroadcastDoorsSync();
+            if (IsExtendedConcurrencyActive())
+                EnsurePeerSyncedWithResidenceSlot(playerId, slotId);
             return true;
         }
 
@@ -4290,6 +4351,8 @@ namespace Pelican4Ever.Modules
 
                     context.Monitor.Log($"[FarmSlotModule] Inquilino {targetPlayerId} aceptado en {doorId} ({door.FarmSlotId}) por propietario {actorPlayerId}.", LogLevel.Info);
                     BroadcastDoorsSync();
+                    if (IsExtendedConcurrencyActive())
+                        EnsurePeerSyncedWithResidenceSlot(targetPlayerId, door.FarmSlotId);
                     return true;
                 }
                 case TenantManageAction.Reject:
@@ -4448,7 +4511,10 @@ namespace Pelican4Ever.Modules
 
             Game1.activeClickableMenu?.exitThisMenu(false);
             Game1.player.Halt();
-            Game1.warpFarmer(targetLoc, tileX, tileY, facing);
+            using (BeginForcedEntryOrigin(LocationEntryOrigin.ResidenceEviction))
+            {
+                Game1.warpFarmer(targetLoc, tileX, tileY, facing);
+            }
             Game1.showRedMessage(I18n.Get("residence.evicted"));
             context.Monitor.Log($"[FarmSlotModule] Visitante {Game1.player.UniqueMultiplayerID} expulsado de '{currentName}' ({revokedDoor.FarmSlotId}) hacia {targetLoc} ({tileX}, {tileY}) por cambio de acceso.", LogLevel.Info);
         }
@@ -4533,6 +4599,8 @@ namespace Pelican4Ever.Modules
             }
 
             BroadcastDoorsSync();
+            if (IsExtendedConcurrencyActive())
+                EnsureInterestedPeersSyncedForAnnex(result.Assignment);
             return true;
         }
 
@@ -5331,6 +5399,12 @@ namespace Pelican4Ever.Modules
                 prefix: new HarmonyMethod(typeof(FarmSlotModule), nameof(Prefix_Farmer_GetChildrenCount)),
                 criticality: PatchCriticality.Integrity);
 
+            if (context?.Config.ExtendedConcurrency == true)
+            {
+                ApplyExtendedConcurrencyServerPatches(harmony);
+                ApplyExtendedConcurrencyClientPatches(harmony);
+            }
+
             context?.Monitor.Log("[FarmSlotModule] Parches Harmony registrados en PatchRegistry.", LogLevel.Trace);
         }
 
@@ -6041,6 +6115,19 @@ namespace Pelican4Ever.Modules
                 return true;
             }
 
+            if (!ResolveFarmSlotWarpRedirections(ref locationRequest, ref tileX, ref tileY, ref facingDirectionAfterWarp))
+                return false;
+
+            if (!IsExtendedConcurrencyActive() || context == null || !Game1.IsMultiplayer)
+                return true;
+
+            return EvaluateLocationCapacityGate(ref locationRequest, ref tileX, ref tileY, ref facingDirectionAfterWarp);
+        }
+
+        private static bool ResolveFarmSlotWarpRedirections(ref LocationRequest locationRequest, ref int tileX, ref int tileY, ref int facingDirectionAfterWarp)
+        {
+            string targetLoc = locationRequest.Name;
+
             // Control de acceso continuo a granjas privadas instanciadas (Opción B: Bloqueo si está Locked)
             if (!locationRequest.IsStructure && targetLoc.StartsWith(LocationCullingLogic.FarmPrefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -6748,6 +6835,13 @@ namespace Pelican4Ever.Modules
                     badgeColor = Color.LightGoldenrodYellow;
                 }
 
+                if (isClaimed && IsExtendedConcurrencyActive() && TryGetReplicatedOccupancy(door.DefaultSlotId, out int occ, out int cap) && cap > 0)
+                {
+                    badgeText = $"{badgeText} ({occ}/{cap})";
+                    if (!isMine && occ >= cap)
+                        badgeColor = Color.OrangeRed;
+                }
+
                 float bounce = (float)Math.Sin(Game1.currentGameTime.TotalGameTime.TotalMilliseconds / 200.0) * 3f;
                 float centerX = (t1.X + t2.X) / 2f * 64f + 32f;
                 float centerY = (t1.Y + t2.Y) / 2f * 64f - 24f + bounce;
@@ -7298,11 +7392,17 @@ namespace Pelican4Ever.Modules
                          ?? location.GetFarmOwnerId();
             long? tenantId = doorAssignment?.TenantId ?? location.GetFarmTenantId();
 
+            if (!Context.IsMainPlayer && IsExtendedConcurrencyActive())
+            {
+                __result = EvaluateClientResidenceAlwaysActive(location, baseSlotId, ownerId, tenantId);
+                return;
+            }
+
             var onlineFarmerIds = Game1.getOnlineFarmers().Select(f => f.UniqueMultiplayerID).ToHashSet();
 
             __result = LocationCullingLogic.ShouldKeepActive(
                 location.NameOrUniqueName,
-                location.farmers.Count,
+                CountFarmersInLocationTree(location),
                 ownerId,
                 tenantId,
                 onlineFarmerIds

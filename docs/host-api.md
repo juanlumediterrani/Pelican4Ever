@@ -466,6 +466,32 @@ Devuelve la instantánea atómica de salud del host (`HostHealthDto`), leída **
 }
 ```
 
+### `GET /api/v1/host/concurrency`
+
+Lectura estrictamente sin efectos laterales que devuelve la configuración efectiva de concurrencia ampliada, los aforos efectivos y la ocupación por mapa (aislando los festivales del override ordinario del mapa anfitrión), la última ventana de 10 s de telemetría (`LatestWindow`: mensajes y bytes por tipo y receptor separando origen del host frente a reenvío, tráfico de transporte, mediana/p95/máximo del trabajo de tick, cadencia, sobrecoste de captura, recorrido de raíces, CPU, memoria y tiempos de entrada) y, opcionalmente mediante `?history=N` (acotado `0..180`), las últimas `N` ventanas cerradas (`History`).
+
+### `POST /api/v1/host/concurrency`
+
+Controla en caliente la captura de telemetría de concurrencia en el hilo principal del juego.
+
+**Cuerpo JSON (`HostConcurrencyControlRequestDto`):**
+```json
+{
+  "action": "on"
+}
+```
+Valores válidos para `action`: `"on"` (activa captura y parches), `"off"` (desactiva captura) o `"reset"` (reinicia contadores y ventanas). Cualquier otro valor responde `400 Bad Request` con `HostActionResultDto { "Ok": false }`.
+
+**Respuesta `200 OK` (`HostActionResultDto`):**
+```json
+{
+  "Ok": true,
+  "Message": "Instrumentación de concurrencia activada.",
+  "ExecutedOnThreadId": 1,
+  "EventId": null
+}
+```
+
 ---
 
 ## 3. Rutas clásicas `/api/`

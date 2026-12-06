@@ -466,6 +466,57 @@ namespace Pelican4Ever.Modules
                     break;
                 }
 
+                case "GET /api/v1/host/concurrency":
+                {
+                    int historyCount = 0;
+                    if (int.TryParse(req.QueryString["history"], out int parsedHistory))
+                        historyCount = Math.Clamp(parsedHistory, 0, 180);
+
+                    HostConcurrencyStatusDto dto = ExecuteOnGameThread(() => BuildHostConcurrencyDto(historyCount));
+                    WriteJson(res, dto);
+                    break;
+                }
+
+                case "POST /api/v1/host/concurrency":
+                {
+                    HostConcurrencyControlRequestDto? body = ReadJsonBody<HostConcurrencyControlRequestDto>(req);
+                    string action = (body?.Action ?? string.Empty).Trim().ToLowerInvariant();
+                    if (action is not ("on" or "off" or "reset"))
+                    {
+                        res.StatusCode = (int)HttpStatusCode.BadRequest;
+                        WriteJson(res, new HostActionResultDto
+                        {
+                            Ok = false,
+                            Message = "El campo 'action' debe ser 'on', 'off' o 'reset'."
+                        });
+                        return;
+                    }
+
+                    MainThreadExecutionResult<string> result = ExecuteWithThreadInfoOnGameThread(() =>
+                    {
+                        switch (action)
+                        {
+                            case "on":
+                                ConcurrencyMetricsTracker.SetEnabled(true);
+                                return "Instrumentación de concurrencia activada.";
+                            case "off":
+                                ConcurrencyMetricsTracker.SetEnabled(false);
+                                return "Instrumentación de concurrencia desactivada.";
+                            default:
+                                ConcurrencyMetricsTracker.Reset();
+                                return "Contadores y ventanas de instrumentación reiniciados.";
+                        }
+                    });
+
+                    WriteJson(res, new HostActionResultDto
+                    {
+                        Ok = true,
+                        Message = result.Value,
+                        ExecutedOnThreadId = result.ExecutedOnThreadId
+                    });
+                    break;
+                }
+
                 case "POST /api/v1/host/festival/start":
                 {
                     MainThreadExecutionResult<(bool Started, string Message, long? EventId)> result =
@@ -996,7 +1047,7 @@ namespace Pelican4Ever.Modules
                     .OrderBy(d => d.CreatedAtUtc))
                 {
                     PlayerRecord? rec = null;
-                    if (d.BoundPlayerId > 0)
+                    if (d.BoundPlayerId != 0)
                         state.Players.TryGetValue(d.BoundPlayerId, out rec);
                     rec ??= state.Players.Values.FirstOrDefault(p =>
                         string.Equals(p.OwnerToken, d.Fingerprint, StringComparison.OrdinalIgnoreCase));
@@ -1004,7 +1055,7 @@ namespace Pelican4Ever.Modules
                     long playerId = rec?.UniqueMultiplayerID ?? d.BoundPlayerId;
                     onlineById.TryGetValue(playerId, out Farmer? onlineFarmer);
                     bool isOnline = onlineFarmer != null;
-                    bool hasResidence = playerId > 0 && state.FindResidenceOf(playerId) != null;
+                    bool hasResidence = playerId != 0 && state.FindResidenceOf(playerId) != null;
 
                     int goldToday = 0;
                     if (rec?.GoldLedger?.Days != null && rec.GoldLedger.Days.TryGetValue(today, out DailyGoldEntry? gold) && gold != null)
@@ -1021,7 +1072,7 @@ namespace Pelican4Ever.Modules
                     }
 
                     long onlineSec = (rec?.Behavior?.TotalOnlineSeconds ?? 0) +
-                        (isOnline && playerId > 0 ? ProbationTelemetryModule.GetLiveSessionSeconds(playerId, now) : 0);
+                        (isOnline && playerId != 0 ? ProbationTelemetryModule.GetLiveSessionSeconds(playerId, now) : 0);
 
                     string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
                     response.Devices.Add(new HostProbationDeviceDto
@@ -1098,6 +1149,55 @@ namespace Pelican4Ever.Modules
             return (int)Math.Round(satiety);
         }
 
+        private static HostConcurrencyStatusDto BuildHostConcurrencyDto(int historyCount)
+        {
+            ConcurrencyWindowSnapshot window = ConcurrencyMetricsTracker.GetLatestOrCurrentSnapshot();
+            long hostId = Game1.MasterPlayer?.UniqueMultiplayerID ?? 0L;
+            int connectedClients = Context.IsWorldReady
+                ? Game1.getOnlineFarmers().Count(f => f != null && f.UniqueMultiplayerID != hostId)
+                : 0;
+
+            string? festLoc = Context.IsWorldReady && !string.IsNullOrWhiteSpace(Game1.whereIsTodaysFest)
+                ? Game1.whereIsTodaysFest
+                : null;
+            string? festId = festLoc != null && Context.IsWorldReady && Utility.isFestivalDay(Game1.dayOfMonth, Game1.season)
+                ? $"festival_{Game1.currentSeason}{Game1.dayOfMonth}"
+                : null;
+
+            IReadOnlyDictionary<string, int> occupancyMap = Context.IsWorldReady
+                ? FarmSlotModule.GetLiveOccupantsSnapshot()
+                : window.LocationOccupancy;
+
+            var locations = FarmSlotModule.LocationCapacity
+                .GetOccupancySnapshot(occupancyMap, DateTimeOffset.UtcNow, festLoc, festId)
+                .Select(info => new HostConcurrencyLocationDto
+                {
+                    LocationName = info.LocationName,
+                    CurrentOccupants = info.CurrentOccupants,
+                    ActiveReservations = info.ActiveReservations,
+                    Capacity = info.Capacity
+                })
+                .ToList();
+
+            var history = historyCount > 0
+                ? new List<ConcurrencyWindowSnapshot>(ConcurrencyMetricsTracker.GetRecentWindowsSnapshot(historyCount))
+                : new List<ConcurrencyWindowSnapshot>();
+
+            return new HostConcurrencyStatusDto
+            {
+                ExtendedConcurrency = context!.Config.ExtendedConcurrency,
+                EffectiveMaxConcurrentPlayers = context.Config.EffectiveMaxConcurrentPlayers,
+                DefaultLocationCapacity = context.Config.DefaultLocationCapacity,
+                LocationCapacityOverrides = new Dictionary<string, int>(context.Config.LocationCapacityOverrides ?? new(), StringComparer.OrdinalIgnoreCase),
+                ConnectedClientsCount = connectedClients,
+                FarmerDeltaBroadcastPeriod = context.Config.FarmerDeltaBroadcastPeriod,
+                InstrumentationEnabled = ConcurrencyMetricsTracker.IsEnabled,
+                Locations = locations,
+                LatestWindow = window,
+                History = history
+            };
+        }
+
         private static ServerStatusDto BuildLegacyStatusDto()
         {
             var state = context!.WorldState;
@@ -1122,7 +1222,10 @@ namespace Pelican4Ever.Modules
                 IsNightHold = RealTimeClockModule.IsNightHold,
                 DedicatedHost = Game1.HasDedicatedHost,
                 OnlinePlayersCount = onlineIds.Count,
-                MaxConcurrentPlayers = context.Config.MaxConcurrentPlayers,
+                MaxConcurrentPlayers = context.Config.EffectiveMaxConcurrentPlayers,
+                ExtendedConcurrency = context.Config.ExtendedConcurrency,
+                DefaultLocationCapacity = context.Config.DefaultLocationCapacity,
+                LocationCapacityOverrides = new Dictionary<string, int>(context.Config.LocationCapacityOverrides ?? new(), StringComparer.OrdinalIgnoreCase),
                 AdmissionQueueCapacity = context.Config.AdmissionQueueCapacity,
                 AdmissionQueueCount = queueSnapshot.Count,
                 ReservedSlotsCount = reservationSnapshot.Count,

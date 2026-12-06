@@ -169,6 +169,23 @@ namespace Pelican4Ever.Tests
         }
 
         [Fact]
+        public void ExtendedConcurrencyPolicy_MatchesV06FloorProtocolRevisionAndFileClassifications()
+        {
+            Assert.Equal(new SemVer(0, 6, 0), ClientVersionPolicy.MinCompatibleClientVersion);
+            Assert.Equal("2", ClientVersionPolicy.ProtocolRevision);
+
+            PathImpact metricsImpact = ClientVersionPolicy.EvaluatePathImpact("Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs");
+            Assert.False(metricsImpact.RequiresBump);
+
+            PathImpact clientLabImpact = ClientVersionPolicy.EvaluatePathImpact("Pelican4Ever/Modules/ClientLabRenderModule.cs");
+            Assert.False(clientLabImpact.RequiresBump);
+
+            PathImpact concurrencyRulesImpact = ClientVersionPolicy.EvaluatePathImpact("Pelican4Ever/Modules/FarmSlotModule.Concurrency.cs");
+            Assert.True(concurrencyRulesImpact.RequiresBump);
+            Assert.Equal(CompatibilityImpactKind.ClientRuleChange, concurrencyRulesImpact.Kind);
+        }
+
+        [Fact]
         public void AllHostOnlyModulesInRepo_AreClassifiedAsSafeByClientVersionPolicy()
         {
             string repoRoot = FindRepoRoot();

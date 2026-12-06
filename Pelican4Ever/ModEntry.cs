@@ -88,11 +88,13 @@ namespace Pelican4Ever
                 new AdminApiModule(),
                 new AutoHostModule(),
                 new HeadlessRenderModule(),
+                new ClientLabRenderModule(),
                 new HeadlessEventGuardModule(),
                 new ClientPetAdoptionModule(),
                 new ModToggleModule()
             );
 
+            ConcurrencyMetricsTracker.Initialize(context);
             EvaluateAndReportHealth(saveLoaded: false, emitEvents: true);
             context.SyncInitialActivationState();
 

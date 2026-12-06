@@ -405,5 +405,13 @@
   "residence.marriage.need_residence": "You need your own claimed residence in Pelican Town before getting married or inviting a roommate.",
   "admission.queue_position": "Server is full. Your queue position: {{position}}/{{capacity}}.",
   "admission.queue_full": "The server and waiting queue are full. Please try again later.",
-  "idle.warning_hud": "Idle warning: you will be disconnected in {{minutes}} min if you remain inactive."
+  "idle.warning_hud": "Idle warning: you will be disconnected in {{minutes}} min if you remain inactive.",
+  "concurrency.location_full_hud": "{{location}} is currently full ({{current}}/{{capacity}}). Please try again later.",
+  "concurrency.location_request_timeout_hud": "Timed out waiting for entry authorization to {{location}}. Please try again.",
+  "concurrency.bridge_full_redirect_home_hud": "{{bridge}} is currently full; returning you directly to your residence.",
+  "concurrency.action_restricted_hud": "This action is temporarily restricted in {{location}}.",
+  "concurrency.occupancy_command_help": "Shows current map occupancy and capacity limits (/aforo or /occupancy)",
+  "concurrency.occupancy_disabled": "Extended concurrency and per-map capacity limits are not enabled on this server.",
+  "concurrency.occupancy_empty": "There are no occupied maps with active capacity tracking right now.",
+  "concurrency.occupancy_header": "Map occupancy (server limit {{limit}} clients):"
 }

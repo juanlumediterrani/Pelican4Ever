@@ -408,6 +408,26 @@ namespace Pelican4Ever.Tests
         }
 
         [Fact]
+        public void HostApiCatalog_IncludesConcurrencyGetAndPostWithAuthParity()
+        {
+            HostApiRouteSpec? getRoute = HostApiCatalog.MatchRoute("GET", "/api/v1/host/concurrency");
+            HostApiRouteSpec? postRoute = HostApiCatalog.MatchRoute("POST", "/api/v1/host/concurrency");
+
+            Assert.NotNull(getRoute);
+            Assert.NotNull(postRoute);
+            Assert.False(getRoute!.MutatesGameState);
+            Assert.False(postRoute!.MutatesGameState);
+
+            ApiAccessCheckResult noToken = AdminApiLogic.CheckAccess("/api/v1/host/concurrency", null, null, "custom_secure_token_999");
+            Assert.False(noToken.Allowed);
+            Assert.Equal(401, noToken.StatusCode);
+
+            ApiAccessCheckResult validToken = AdminApiLogic.CheckAccess("/api/v1/host/concurrency", "Bearer custom_secure_token_999", null, "custom_secure_token_999");
+            Assert.True(validToken.Allowed);
+            Assert.Equal(200, validToken.StatusCode);
+        }
+
+        [Fact]
         public void BuildNativeHost_WhenHostIsRegistered_MirrorsPlayerRecordExactly()
         {
             var players = new[]

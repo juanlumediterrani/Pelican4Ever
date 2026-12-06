@@ -162,6 +162,22 @@ ROUTING_RULES: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
         ),
     ),
     (
+        "Concurrencia ampliada, aforo por mapa, replicación residencial y telemetría (v0.6)",
+        (
+            "Pelican4Ever.Core/World/LocationCapacityLogic.cs",
+            "Pelican4Ever.Core/World/LocationCullingLogic.cs",
+            "Pelican4Ever.Core/Admin/ConcurrencyInstrumentationLogic.cs",
+            "Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs",
+            "Pelican4Ever/Modules/FarmSlotModule.Concurrency.cs",
+            "Pelican4Ever/Modules/ClientLabRenderModule.cs",
+            "scripts/run_v06_concurrency_lab.py",
+        ),
+        (
+            "docs/adr/0011-extended-concurrency-interest-management.md",
+            "docs/host-api.md",
+        ),
+    ),
+    (
         "API REST de anfitrión, arranque fail-closed, watchdog y copias Putre",
         (
             "Pelican4Ever.Core/Admin/",

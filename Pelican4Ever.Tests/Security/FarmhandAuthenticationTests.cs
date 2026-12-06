@@ -345,5 +345,52 @@ namespace Pelican4Ever.Tests.Security
                 state, fpNew, available, requireWhitelist: false, farmhandUserIds: farmhandUserIds, reservedUnclaimedIds: reserved);
             Assert.Equal(new[] { 1004L }, newResult);
         }
+
+        [Fact]
+        public void NegativeUniqueMultiplayerId_PreservesDeviceBindingAndNeverOffersClaimedSlotAsUnclaimed()
+        {
+            const long negativePlayerId = -2968759253636809666L;
+            var state = new ServerWorldState();
+            string fpOwner = new string('a', 64);
+            string fpNew = new string('b', 64);
+
+            state.AuthorizedDevices[fpOwner] = new AuthorizedDevice
+            {
+                Fingerprint = fpOwner,
+                Alias = "mTx",
+                BoundPlayerId = negativePlayerId,
+                Status = DeviceStatus.Active
+            };
+            state.AuthorizedDevices[fpNew] = new AuthorizedDevice
+            {
+                Fingerprint = fpNew,
+                Alias = "Nuevo",
+                BoundPlayerId = 0L,
+                Status = DeviceStatus.Active
+            };
+            state.Players[negativePlayerId] = new PlayerRecord
+            {
+                UniqueMultiplayerID = negativePlayerId,
+                PlayerName = "mTx"
+            };
+
+            AuthorizedDevice? found = ServerDeviceRegistry.GetDeviceByPlayerId(state, negativePlayerId);
+            Assert.NotNull(found);
+            Assert.Equal(fpOwner, found!.Fingerprint);
+
+            string sanitized = FarmhandAuthLogic.GetSanitizedFarmhandUserId(state, negativePlayerId, state.Players[negativePlayerId]);
+            Assert.Equal(fpOwner, sanitized);
+
+            var available = new List<(long PlayerId, bool IsUnclaimed)>
+            {
+                (negativePlayerId, false),
+                (-5521905407601849105L, true)
+            };
+            var offeredToNew = FarmhandAuthLogic.FilterAvailableFarmhandIds(state, fpNew, available);
+            Assert.Equal(new[] { -5521905407601849105L }, offeredToNew);
+
+            var offeredToOwner = FarmhandAuthLogic.FilterAvailableFarmhandIds(state, fpOwner, available);
+            Assert.Equal(new[] { negativePlayerId }, offeredToOwner);
+        }
     }
 }
