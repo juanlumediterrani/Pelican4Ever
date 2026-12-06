@@ -1047,7 +1047,7 @@ namespace Pelican4Ever.Modules
                     .OrderBy(d => d.CreatedAtUtc))
                 {
                     PlayerRecord? rec = null;
-                    if (d.BoundPlayerId > 0)
+                    if (d.BoundPlayerId != 0)
                         state.Players.TryGetValue(d.BoundPlayerId, out rec);
                     rec ??= state.Players.Values.FirstOrDefault(p =>
                         string.Equals(p.OwnerToken, d.Fingerprint, StringComparison.OrdinalIgnoreCase));
@@ -1055,7 +1055,7 @@ namespace Pelican4Ever.Modules
                     long playerId = rec?.UniqueMultiplayerID ?? d.BoundPlayerId;
                     onlineById.TryGetValue(playerId, out Farmer? onlineFarmer);
                     bool isOnline = onlineFarmer != null;
-                    bool hasResidence = playerId > 0 && state.FindResidenceOf(playerId) != null;
+                    bool hasResidence = playerId != 0 && state.FindResidenceOf(playerId) != null;
 
                     int goldToday = 0;
                     if (rec?.GoldLedger?.Days != null && rec.GoldLedger.Days.TryGetValue(today, out DailyGoldEntry? gold) && gold != null)
@@ -1072,7 +1072,7 @@ namespace Pelican4Ever.Modules
                     }
 
                     long onlineSec = (rec?.Behavior?.TotalOnlineSeconds ?? 0) +
-                        (isOnline && playerId > 0 ? ProbationTelemetryModule.GetLiveSessionSeconds(playerId, now) : 0);
+                        (isOnline && playerId != 0 ? ProbationTelemetryModule.GetLiveSessionSeconds(playerId, now) : 0);
 
                     string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
                     response.Devices.Add(new HostProbationDeviceDto
@@ -1164,8 +1164,12 @@ namespace Pelican4Ever.Modules
                 ? $"festival_{Game1.currentSeason}{Game1.dayOfMonth}"
                 : null;
 
+            IReadOnlyDictionary<string, int> occupancyMap = Context.IsWorldReady
+                ? FarmSlotModule.GetLiveOccupantsSnapshot()
+                : window.LocationOccupancy;
+
             var locations = FarmSlotModule.LocationCapacity
-                .GetOccupancySnapshot(window.LocationOccupancy, DateTimeOffset.UtcNow, festLoc, festId)
+                .GetOccupancySnapshot(occupancyMap, DateTimeOffset.UtcNow, festLoc, festId)
                 .Select(info => new HostConcurrencyLocationDto
                 {
                     LocationName = info.LocationName,

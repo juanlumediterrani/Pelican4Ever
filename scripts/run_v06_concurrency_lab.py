@@ -124,10 +124,19 @@ def prepare_client_dir(
     # Disabling SMAPI console input prevents 100% CPU busy-loop on EOF.
     (mods / "SMAPI-config.json").write_text(json.dumps({"ListenForConsoleInput": False}), encoding="utf-8")
 
-    # Link required base mods except Pelican4Ever (which gets an isolated config copy).
+    # Link required base mods except Pelican4Ever (which gets an isolated config/data copy)
+    # and external/port-colliding host helpers.
+    excluded_game_mods = {
+        "Pelican4Ever",
+        "SMAPI-config.json",
+        "Dr4coVoyagerBridge",
+        "CorazonPelican",
+        "SaveBackup",
+        "FashionSense",
+    }
     if game_mods_dir.exists():
         for entry in game_mods_dir.iterdir():
-            if entry.name in ("Pelican4Ever", "SMAPI-config.json"):
+            if entry.name in excluded_game_mods:
                 continue
             target = mods / entry.name
             if not target.exists():
@@ -135,8 +144,9 @@ def prepare_client_dir(
 
     p4e_dest = mods / "Pelican4Ever"
     p4e_dest.mkdir(parents=True, exist_ok=True)
+    (p4e_dest / "data").mkdir(parents=True, exist_ok=True)
     for item in p4e_mod_dir.iterdir():
-        if item.name in ("config.json", "device_key.json"):
+        if item.name in ("config.json", "device_key.json", "data", "diagnostics.log"):
             continue
         dst = p4e_dest / item.name
         if not dst.exists():
@@ -146,7 +156,7 @@ def prepare_client_dir(
         "AutoHostSaveName": "",
         "AdminApiPort": 0,
         "HeadlessRendering": False,
-        "ClientLabHeadlessRendering": True,
+        "ClientLabHeadlessRendering": False,
         "AllowUnverifiedGameVersion": True,
         "RequirePairingWhitelist": False,
         "Modules": {"AdminApi": False},

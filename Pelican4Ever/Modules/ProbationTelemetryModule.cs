@@ -89,7 +89,7 @@ namespace Pelican4Ever.Modules
                 return;
 
             long playerId = e.Peer.PlayerID;
-            if (playerId <= 0 || playerId == Game1.player?.UniqueMultiplayerID)
+            if (playerId == 0 || playerId == Game1.player?.UniqueMultiplayerID)
                 return;
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -128,7 +128,7 @@ namespace Pelican4Ever.Modules
                 return;
 
             long playerId = e.FromPlayerID;
-            if (playerId <= 0 || playerId == Game1.player?.UniqueMultiplayerID)
+            if (playerId == 0 || playerId == Game1.player?.UniqueMultiplayerID)
                 return;
 
             VisitorDeniedAlertMessage alert;

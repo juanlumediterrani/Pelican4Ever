@@ -41,7 +41,7 @@ namespace Pelican4Ever.Core.Security
         /// </summary>
         public static string GetSanitizedFarmhandUserId(ServerWorldState state, long playerId, PlayerRecord? record)
         {
-            if (state == null || playerId <= 0)
+            if (state == null || playerId == 0)
                 return string.Empty;
 
             var device = ServerDeviceRegistry.GetDeviceByPlayerId(state, playerId);

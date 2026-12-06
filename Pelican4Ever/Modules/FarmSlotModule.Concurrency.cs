@@ -590,6 +590,8 @@ namespace Pelican4Ever.Modules
             return counts;
         }
 
+        internal static Dictionary<string, int> GetLiveOccupantsSnapshot() => CollectHostLiveOccupantsMap();
+
         private static void TickConcurrencyWarpClientState()
         {
             if (deniedWarpCooldownTicks > 0)
