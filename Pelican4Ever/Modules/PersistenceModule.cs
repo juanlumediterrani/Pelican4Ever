@@ -23,7 +23,12 @@ namespace Pelican4Ever.Modules
             this.context = context;
             context.Helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
             context.Helper.Events.GameLoop.Saving += OnSaving;
-            context.Helper.Events.GameLoop.ReturnedToTitle += (_, _) => context.WorldState = new ServerWorldState();
+            context.Helper.Events.GameLoop.Saved += OnSaved;
+            context.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
+            {
+                context.WorldState = new ServerWorldState();
+                Framework.PlayerStateFileWriter.ClearLoadId();
+            };
         }
 
         private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
@@ -37,6 +42,9 @@ namespace Pelican4Ever.Modules
 
             context.WorldState = state;
             context.Monitor.Log($"ServerWorldState cargado: {state.Players.Count} jugadores, {state.Doors.Count} puertas asignadas, {state.RescheduledFestivals.Count} festivales reprogramados.", LogLevel.Info);
+
+            Framework.PlayerStateFileWriter.ResetLoadId();
+            Framework.PlayerStateFileWriter.TryWriteSnapshot(context, "SaveLoaded");
         }
 
         private void OnSaving(object? sender, SavingEventArgs e)
@@ -45,6 +53,14 @@ namespace Pelican4Ever.Modules
                 return;
 
             FlushToSaveData(context, "Saving");
+        }
+
+        private void OnSaved(object? sender, SavedEventArgs e)
+        {
+            if (!Context.IsMainPlayer)
+                return;
+
+            Framework.PlayerStateFileWriter.TryWriteSnapshot(context, "Saved");
         }
 
         /// <summary>
@@ -83,6 +99,7 @@ namespace Pelican4Ever.Modules
 
                 EconomyModule.PrepareFoodBuffsForSave(context);
                 context.Helper.Data.WriteSaveData(ServerWorldState.SaveDataKey, context.WorldState);
+                Framework.PlayerStateFileWriter.TryWriteSnapshot(context, reason);
                 context.Monitor.Log($"ServerWorldState guardado en la partida maestra ({reason}).", LogLevel.Trace);
                 return true;
             }

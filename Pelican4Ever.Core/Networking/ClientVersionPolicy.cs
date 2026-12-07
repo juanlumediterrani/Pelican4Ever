@@ -131,6 +131,7 @@ namespace Pelican4Ever.Core.Networking
         {
             "Pelican4Ever/PelicanApi.cs",
             "Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs",
+            "Pelican4Ever/Framework/PlayerStateFileWriter.cs",
             "Pelican4Ever/Framework/SystemdWatchdogService.cs",
             "Pelican4Ever/Modules/AdminApiModule.cs",
             "Pelican4Ever/Modules/AnnexReviewModule.cs",

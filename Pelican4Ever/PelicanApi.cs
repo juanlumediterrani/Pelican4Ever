@@ -97,5 +97,29 @@ namespace Pelican4Ever
 
         /// <summary>Retira un callback previamente registrado con <see cref="RegisterTimeJumpHook"/>.</summary>
         public void UnregisterTimeJumpHook(Action<int, int> callback) => RealTimeClockModule.TimeJumpHooks.Unregister(callback);
+
+        /// <summary>Versión de esquema del contrato de topología de mapas puente y warps (SV-980).</summary>
+        public string GetBridgeMapTopologySchemaVersion() => BridgeMapTopologyContract.CurrentSchemaVersion;
+
+        /// <summary>
+        /// Devuelve en JSON el grafo versionado de mapas puente, gates, portales residenciales, anexos y salidas vanilla
+        /// bloqueadas/interceptadas (<c>pelican-bridge-topology-v1</c>, SV-980), o cadena vacía si no está disponible.
+        /// </summary>
+        public string GetBridgeMapTopologyJson()
+        {
+            ModContext? ctx = ModContext.Current;
+            if (ctx == null || !ctx.IsModEnabled || !Context.IsWorldReady)
+                return string.Empty;
+
+            var doors = FarmSlotModule.RegisteredDoors.Select(d => d.ToDoorSpec()).ToList();
+            long? viewerId = Game1.player != null ? Game1.player.UniqueMultiplayerID : null;
+            PelicanBridgeTopologySnapshotDto snapshot = BridgeMapTopologyBuilder.Build(
+                ctx.Config.FarmSlotCount,
+                doors,
+                ctx.WorldState.Doors,
+                ctx.WorldState.Annexes,
+                viewerId);
+            return BridgeMapTopologyBuilder.Serialize(snapshot);
+        }
     }
 }

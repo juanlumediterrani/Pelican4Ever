@@ -516,6 +516,7 @@ namespace Pelican4Ever.Modules
                 try
                 {
                     context.Helper.Data.WriteSaveData(ServerWorldState.SaveDataKey, context.WorldState);
+                    Framework.PlayerStateFileWriter.TryWriteSnapshot(context, "BedLogout");
                 }
                 catch (Exception ex)
                 {

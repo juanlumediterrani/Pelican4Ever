@@ -201,6 +201,7 @@ namespace Pelican4Ever.Modules
             // Reparar NPCs varados en cabañas privadas y persistir novedades nocturnas offline
             SanitizeStrandedSpouses();
             context.Helper.Data.WriteSaveData(ServerWorldState.SaveDataKey, context.WorldState);
+            Framework.PlayerStateFileWriter.TryWriteSnapshot(context, "rollover");
 
             // Crear copia de seguridad rotativa del guardado
             CreateSaveBackup();

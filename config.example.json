@@ -81,6 +81,7 @@
   "AdminApiPort": 8085,
   "AdminApiToken": "CAMBIA-ESTE-TOKEN",
   "AdminApiBindAllInterfaces": false,
+  "PlayerStateFilePath": "",
   "AgentHost": false,
   "SafeRestartWarningMinutes": 5,
   "AutoHostSaveName": "",

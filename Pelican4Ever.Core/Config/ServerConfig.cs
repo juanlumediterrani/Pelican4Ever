@@ -313,6 +313,12 @@ namespace Pelican4Ever.Core.Config
         public bool AdminApiBindAllInterfaces { get; set; } = false;
 
         /// <summary>
+        /// Ruta explícita opcional del fichero JSON de estado público por partida (<c>pelican-player-state-v1</c>, SV-981).
+        /// Vacío (por defecto) escribe en <c>Pelican4Ever_State/&lt;SaveFolderName&gt;.json</c> junto al mod.
+        /// </summary>
+        public string PlayerStateFilePath { get; set; } = string.Empty;
+
+        /// <summary>
         /// Modo «anfitrión agente» (TASK-804): el host puede registrar su descanso diario en la cama o vía API
         /// sin desconectarse ni cerrar la partida (<c>Game1.ExitToTitle</c>).
         /// </summary>
