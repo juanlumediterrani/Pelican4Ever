@@ -131,7 +131,7 @@ namespace Pelican4Ever.Modules
                 IsEventUp = isEventUp,
                 IsEventSkippable = Game1.CurrentEvent?.skippable ?? false,
                 ActiveMenuKind = menuKind,
-                CanShippingMenuReceiveInput = shippingMenu?.CanReceiveInput() ?? false,
+                CanShippingMenuReceiveInput = AndroidMenuCompat.ShippingCanReceiveInput(shippingMenu),
                 IsDialogueQuestion = dialogueBox?.isQuestion ?? false,
                 IsDialogueTransitioning = dialogueBox?.transitioning ?? false,
                 DialogueSafetyTimer = dialogueBox?.safetyTimer ?? 0,
@@ -224,7 +224,7 @@ namespace Pelican4Ever.Modules
 
                 case HostEventGuardActionKind.ConfirmShippingMenu when Game1.activeClickableMenu is ShippingMenu shipping:
                 {
-                    if (!shipping.CanReceiveInput())
+                    if (!AndroidMenuCompat.ShippingCanReceiveInput(shipping))
                         return;
 
                     if (shipping.currentPage != -1 && shipping.backButton != null)
