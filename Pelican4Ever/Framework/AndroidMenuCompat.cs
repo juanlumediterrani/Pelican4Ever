@@ -21,6 +21,23 @@ namespace Pelican4Ever.Framework
         private static readonly MethodInfo? PurchaseAnimalsGetOffScreenRowsMethod =
             AccessTools.Method(typeof(PurchaseAnimalsMenu), "GetOffScreenRows", new[] { typeof(int) });
 
+        private static readonly MethodInfo? ShippingCanReceiveInputMethod =
+            AccessTools.Method(typeof(StardewValley.Menus.ShippingMenu), "CanReceiveInput", Type.EmptyTypes);
+
+        /// <summary>
+        /// Lee <c>ShippingMenu.CanReceiveInput()</c> sin referencia compilada: en Stardew Valley Android el método
+        /// no existe y una referencia directa impide cargar el ensamblado. Si falta, devuelve <c>true</c>: el guardián
+        /// solo actúa con un menú de envíos atascado, y en ese caso debe poder intentar confirmarlo.
+        /// </summary>
+        public static bool ShippingCanReceiveInput(StardewValley.Menus.ShippingMenu? menu)
+        {
+            if (menu == null)
+                return false;
+            if (ShippingCanReceiveInputMethod == null)
+                return true;
+            return ShippingCanReceiveInputMethod.Invoke(menu, null) is bool value ? value : true;
+        }
+
         public static ClickableComponent? GetCarpenterDemolishButton(CarpenterMenu? menu) =>
             ReadMember<ClickableComponent>(menu, "demolishButton");
 
