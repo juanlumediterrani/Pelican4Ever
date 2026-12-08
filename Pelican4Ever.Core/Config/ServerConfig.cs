@@ -202,6 +202,15 @@ namespace Pelican4Ever.Core.Config
         /// </summary>
         public bool RequirePairingWhitelist { get; set; } = true;
 
+        /// <summary>Número máximo de dispositivos activos que pueden vincularse simultáneamente a un mismo peón (1..5).</summary>
+        public const int DefaultMaxDevicesPerPlayer = 3;
+
+        /// <summary>Tope absoluto configurable para <see cref="MaxDevicesPerPlayer"/>.</summary>
+        public const int MaxDevicesPerPlayerLimit = 5;
+
+        /// <summary>Máximo de dispositivos autorizados que pueden compartir un mismo personaje (solo 1 sesión activa a la vez).</summary>
+        public int MaxDevicesPerPlayer { get; set; } = DefaultMaxDevicesPerPlayer;
+
         /// <summary>
         /// Si es true, impide a los jugadores que no sean el anfitrión usar herramientas de trabajo, colocar objetos/bombas
         /// o abrir cofres/máquinas en la Plaza Central (<c>Farm</c>) y en los puentes (<c>Pelican4Ever_Bridge_*</c>).
@@ -520,6 +529,8 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(SkullCavernDescentDepthDivisor)} debe ser finito y no negativo.");
             if (FarmSlotCount is not ((>= 1 and <= 16) or 32 or 64))
                 errors.Add($"{nameof(FarmSlotCount)} debe estar entre 1 y 16, o ser 32 o 64.");
+            if (MaxDevicesPerPlayer is < 1 or > MaxDevicesPerPlayerLimit)
+                errors.Add($"{nameof(MaxDevicesPerPlayer)} debe estar entre 1 y {MaxDevicesPerPlayerLimit}.");
             int maxAllowedPlayers = ExtendedConcurrency ? ExtendedMaxConcurrentPlayers : BaseMaxConcurrentPlayers;
             if (MaxConcurrentPlayers < 1 || MaxConcurrentPlayers > maxAllowedPlayers)
                 errors.Add($"{nameof(MaxConcurrentPlayers)} debe estar entre 1 y {maxAllowedPlayers}{(ExtendedConcurrency ? string.Empty : $" (activa {nameof(ExtendedConcurrency)} para superar {BaseMaxConcurrentPlayers})")}.");

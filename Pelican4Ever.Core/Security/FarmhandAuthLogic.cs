@@ -36,13 +36,24 @@ namespace Pelican4Ever.Core.Security
     {
         /// <summary>
         /// Determina el identificador público seguro que debe serializarse en <c>farmer.userID.Value</c>.
-        /// Si el peón está reclamado por un dispositivo activo, devuelve su huella digital pública.
+        /// Si el peón está reclamado por un dispositivo activo, devuelve su huella digital pública
+        /// (o la del receptor concreto si <paramref name="viewerFingerprint"/> está vinculado a ese peón).
         /// NUNCA devuelve claves privadas, tokens legados ni códigos de emparejamiento.
         /// </summary>
-        public static string GetSanitizedFarmhandUserId(ServerWorldState state, long playerId, PlayerRecord? record)
+        public static string GetSanitizedFarmhandUserId(
+            ServerWorldState state,
+            long playerId,
+            PlayerRecord? record,
+            string? viewerFingerprint = null)
         {
             if (state == null || playerId == 0)
                 return string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(viewerFingerprint)
+                && ServerDeviceRegistry.IsDeviceBoundToPlayer(state, viewerFingerprint, playerId))
+            {
+                return viewerFingerprint.Trim().ToLowerInvariant();
+            }
 
             var device = ServerDeviceRegistry.GetDeviceByPlayerId(state, playerId);
             if (device != null && device.Status == DeviceStatus.Active && !string.IsNullOrEmpty(device.Fingerprint))
@@ -111,17 +122,17 @@ namespace Pelican4Ever.Core.Security
                 return SlotSelectionResult.DeniedDeviceNotAuthorized;
             }
 
-            // 1. Comprobar si la ranura ya tiene un dispositivo activo vinculado
-            AuthorizedDevice? boundDevice = ServerDeviceRegistry.GetDeviceByPlayerId(state, farmhandId);
-            if (boundDevice != null && boundDevice.Status == DeviceStatus.Active)
+            // 1. Comprobar si el llamador es uno de los dispositivos activos vinculados a la ranura
+            if (ServerDeviceRegistry.IsDeviceBoundToPlayer(state, cleanFp, farmhandId))
             {
-                if (string.Equals(boundDevice.Fingerprint, cleanFp, StringComparison.OrdinalIgnoreCase))
-                {
-                    message = "Acceso concedido a tu personaje vinculado.";
-                    return SlotSelectionResult.AllowedExisting;
-                }
+                message = "Acceso concedido a tu personaje vinculado.";
+                return SlotSelectionResult.AllowedExisting;
+            }
 
-                message = $"Esta ranura pertenece a otro jugador ({boundDevice.Alias}).";
+            IReadOnlyList<AuthorizedDevice> boundDevices = ServerDeviceRegistry.GetDevicesByPlayerId(state, farmhandId);
+            if (boundDevices.Count > 0)
+            {
+                message = $"Esta ranura pertenece a otro jugador ({boundDevices[0].Alias}).";
                 return SlotSelectionResult.DeniedBelongsToAnother;
             }
 

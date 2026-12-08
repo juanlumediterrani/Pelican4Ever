@@ -11,6 +11,7 @@ namespace Pelican4Ever.Framework
     public static class ClientIdentity
     {
         private const string GlobalDataDeviceKey = "pelican4ever-device-key";
+        private const string GlobalDataDeviceKeyPrev = "pelican4ever-device-key-prev";
         private const string DeviceKeyJsonPath = "data/device_key.json";
 
         private static DeviceKeyPair? cachedKeyPair;
@@ -24,62 +25,100 @@ namespace Pelican4Ever.Framework
         /// <summary>
         /// Inicializa o recupera el par de claves asimétricas del dispositivo.
         /// </summary>
-        public static string Initialize(IModHelper helper)
+        public static string Initialize(IModHelper helper, IMonitor? monitor = null)
         {
-            InitializeDeviceKey(helper);
+            InitializeDeviceKey(helper, monitor);
             return DeviceFingerprint;
         }
 
         /// <summary>
-        /// Inicializa o carga la clave privada del dispositivo. Si no existe, genera una nueva clave NIST P-256
-        /// con persistencia atómica y permisos restringidos (0600 en Linux).
+        /// Inicializa o carga la clave privada del dispositivo. Si falta <c>data/device_key.json</c> (p. ej. tras actualizar el mod),
+        /// restaura primero desde GlobalData (<c>pelican4ever-device-key</c>) antes de generar una clave nueva.
         /// </summary>
-        public static DeviceKeyPair InitializeDeviceKey(IModHelper helper)
+        public static DeviceKeyPair InitializeDeviceKey(IModHelper helper, IMonitor? monitor = null)
         {
             if (cachedKeyPair != null)
                 return cachedKeyPair;
 
             string fullPath = Path.Combine(helper.DirectoryPath, DeviceKeyJsonPath);
+            string? existingGlobalKey = TryReadGlobalDataString(helper, GlobalDataDeviceKey);
+
+            // 1. Si falta el fichero local (o su .tmp) pero hay respaldo válido en GlobalData, restaurarlo antes de generar uno nuevo
+            if (!File.Exists(fullPath) && !File.Exists(fullPath + ".tmp") && !string.IsNullOrWhiteSpace(existingGlobalKey))
+            {
+                if (TryLoadFromPkcs8Base64(existingGlobalKey, out DeviceKeyPair? restored) && restored != null)
+                {
+                    DeviceKeyStorage.SaveAtomic(fullPath, restored);
+                    cachedKeyPair = restored;
+                    monitor?.Log($"[ClientIdentity] Clave del dispositivo restaurada desde respaldo GlobalData (huella: {restored.GetFingerprint()[..12]}...).", LogLevel.Info);
+                    return restored;
+                }
+            }
 
             try
             {
                 cachedKeyPair = DeviceKeyStorage.LoadOrGenerate(fullPath, out bool isNew);
+                string pkcs8Base64 = Convert.ToBase64String(cachedKeyPair.ExportPkcs8PrivateKey());
+
                 if (isNew)
                 {
-                    try
+                    if (!string.IsNullOrWhiteSpace(existingGlobalKey) && !string.Equals(existingGlobalKey.Trim(), pkcs8Base64, StringComparison.Ordinal))
                     {
-                        string pkcs8Base64 = Convert.ToBase64String(cachedKeyPair.ExportPkcs8PrivateKey());
-                        helper.Data.WriteGlobalData(GlobalDataDeviceKey, pkcs8Base64);
+                        TryWriteGlobalDataString(helper, GlobalDataDeviceKeyPrev, existingGlobalKey.Trim());
+                        monitor?.Log($"[ClientIdentity] Se generó una nueva clave de dispositivo ({cachedKeyPair.GetFingerprint()[..12]}...) existiendo una previa en GlobalData; la anterior se conservó en '{GlobalDataDeviceKeyPrev}'.", LogLevel.Warn);
                     }
-                    catch
-                    {
-                        // Respaldo secundario
-                    }
+                    TryWriteGlobalDataString(helper, GlobalDataDeviceKey, pkcs8Base64);
                 }
+                else if (string.IsNullOrWhiteSpace(existingGlobalKey) || !string.Equals(existingGlobalKey.Trim(), pkcs8Base64, StringComparison.Ordinal))
+                {
+                    if (!string.IsNullOrWhiteSpace(existingGlobalKey))
+                        TryWriteGlobalDataString(helper, GlobalDataDeviceKeyPrev, existingGlobalKey.Trim());
+                    TryWriteGlobalDataString(helper, GlobalDataDeviceKey, pkcs8Base64);
+                }
+
                 return cachedKeyPair;
             }
             catch (Exception ex)
             {
                 // Si la carga falló por corrupción, intentar recuperar desde GlobalData si está disponible
-                string? globalDataKey = helper.Data.ReadGlobalData<string>(GlobalDataDeviceKey);
-                if (!string.IsNullOrWhiteSpace(globalDataKey))
+                if (!string.IsNullOrWhiteSpace(existingGlobalKey) && TryLoadFromPkcs8Base64(existingGlobalKey, out DeviceKeyPair? recovered))
                 {
-                    try
-                    {
-                        byte[] bytes = Convert.FromBase64String(globalDataKey.Trim());
-                        cachedKeyPair = DeviceKeyPair.FromPkcs8PrivateKey(bytes);
-                        DeviceKeyStorage.SaveAtomic(fullPath, cachedKeyPair);
-                        return cachedKeyPair;
-                    }
-                    catch
-                    {
-                        // Clave en GlobalData también corrupta
-                    }
+                    cachedKeyPair = recovered!;
+                    DeviceKeyStorage.SaveAtomic(fullPath, cachedKeyPair);
+                    monitor?.Log($"[ClientIdentity] Clave local corrupta; restaurada desde GlobalData (huella: {cachedKeyPair.GetFingerprint()[..12]}...).", LogLevel.Warn);
+                    return cachedKeyPair;
                 }
 
                 // Fallo cerrado seguro: relanzar para que no se conceda acceso silencioso con claves falsas
                 throw new InvalidOperationException($"No se pudo inicializar la clave del dispositivo: {ex.Message}", ex);
             }
+        }
+
+        private static bool TryLoadFromPkcs8Base64(string base64, out DeviceKeyPair? keyPair)
+        {
+            keyPair = null;
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(base64.Trim());
+                keyPair = DeviceKeyPair.FromPkcs8PrivateKey(bytes);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string? TryReadGlobalDataString(IModHelper helper, string key)
+        {
+            try { return helper.Data.ReadGlobalData<string>(key); }
+            catch { return null; }
+        }
+
+        private static void TryWriteGlobalDataString(IModHelper helper, string key, string value)
+        {
+            try { helper.Data.WriteGlobalData(key, value); }
+            catch { }
         }
     }
 }

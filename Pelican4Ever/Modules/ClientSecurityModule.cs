@@ -87,7 +87,7 @@ namespace Pelican4Ever.Modules
             context = ctx;
 
             // Inicializar o verificar identidad del cliente local
-            ClientIdentity.Initialize(ctx.Helper);
+            ClientIdentity.Initialize(ctx.Helper, ctx.Monitor);
             if (!string.IsNullOrEmpty(ClientIdentity.DeviceFingerprint))
             {
                 string shortFp = ClientIdentity.DeviceFingerprint.Length >= 12
@@ -114,6 +114,9 @@ namespace Pelican4Ever.Modules
             ctx.AddCommand("p4e_pair_list", "Lista los dispositivos ECDSA autorizados y conexiones recientes bloqueadas.", OnConsolePairList);
             ctx.AddCommand("p4e_pair_approve", "Aprueba manualmente un dispositivo observado por su huella: p4e_pair_approve <huella> [alias_o_peon]", OnConsolePairApprove);
             ctx.AddCommand("p4e_migrate_player", "Migra explícitamente un peón existente al nuevo dispositivo con respaldo verificable: p4e_migrate_player <huella_o_alias> <peon_o_nombre>", OnConsoleMigratePlayer);
+            ctx.AddCommand("p4e_device_link", "Vincula un dispositivo adicional (observado o autorizado) a un peón sin revocar los existentes: p4e_device_link <huella_o_prefijo> <peon_o_nombre>", OnConsoleDeviceLink);
+            ctx.AddCommand("p4e_device_unlink", "Desvincula y revoca un dispositivo concreto de su peón: p4e_device_unlink <huella_o_prefijo>", OnConsoleDeviceUnlink);
+            ctx.AddCommand("p4e_device_list", "Lista los dispositivos activos vinculados a un peón: p4e_device_list <peon_o_nombre>", OnConsoleDeviceList);
             ctx.AddCommand("p4e_pair_revoke", "Revoca un dispositivo emparejado o desvincula un jugador: p4e_pair_revoke <huella_alias_discord_o_id>", OnConsolePairRevoke);
             ctx.AddCommand("p4e_probation_status", "Lista cupos de admisión (2 máx. en observación inicial), dispositivos en observación/vigilancia y lista negra.", OnConsoleProbationStatus);
             ctx.AddCommand("p4e_probation_admit", "Admite un dispositivo observado en #pelican-gate (15m iniciales): p4e_probation_admit <discord_id> <alias> <huella>", OnConsoleProbationAdmit);
@@ -608,6 +611,174 @@ namespace Pelican4Ever.Modules
                 });
 
             context.Monitor.Log(message, LogLevel.Info);
+        }
+
+        private void OnConsoleDeviceLink(string command, string[] args)
+        {
+            if (context == null) return;
+
+            if (!Context.IsMainPlayer)
+            {
+                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                return;
+            }
+
+            if (args.Length < 2)
+            {
+                context.Monitor.Log("Uso: p4e_device_link <huella_o_prefijo> <peon_o_nombre>", LogLevel.Warn);
+                return;
+            }
+
+            string targetDevice = args[0].Trim();
+            string targetPlayer = string.Join(" ", args.Skip(1)).Trim();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            var observations = GetRecentUnpairedObservationsSnapshot(now);
+
+            if (!ServerDeviceRegistry.LinkDevice(
+                    context.WorldState,
+                    targetDevice,
+                    targetPlayer,
+                    now,
+                    context.Config.MaxDevicesPerPlayer,
+                    out AuthorizedDevice? dev,
+                    out PlayerRecord? rec,
+                    out string message,
+                    observations))
+            {
+                context.Monitor.Log(message, LogLevel.Warn);
+                return;
+            }
+
+            SavePairingSidecar();
+            PersistenceModule.FlushToSaveData(context, "DeviceLinked");
+            SyncServerTokensFromWorldState();
+
+            int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
+            int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
+            AdminApiModule.EventLog.Append(
+                HostEventTypes.PlayerPaired,
+                today,
+                time,
+                message,
+                new Dictionary<string, object?>
+                {
+                    ["action"] = "device_link",
+                    ["alias"] = dev?.Alias,
+                    ["fingerprint"] = dev?.Fingerprint,
+                    ["boundPlayerId"] = rec?.UniqueMultiplayerID
+                });
+
+            context.Monitor.Log(message, LogLevel.Info);
+        }
+
+        private void OnConsoleDeviceUnlink(string command, string[] args)
+        {
+            if (context == null) return;
+
+            if (!Context.IsMainPlayer)
+            {
+                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                return;
+            }
+
+            if (args.Length < 1)
+            {
+                context.Monitor.Log("Uso: p4e_device_unlink <huella_o_prefijo>", LogLevel.Warn);
+                return;
+            }
+
+            string targetDevice = string.Join(" ", args).Trim();
+            if (!ServerDeviceRegistry.UnlinkDevice(
+                    context.WorldState,
+                    targetDevice,
+                    out AuthorizedDevice? unlinked,
+                    out long affectedPlayerId,
+                    out string message))
+            {
+                context.Monitor.Log(message, LogLevel.Warn);
+                return;
+            }
+
+            SyncServerTokensFromWorldState();
+            SavePairingSidecar();
+            PersistenceModule.FlushToSaveData(context, "DeviceUnlinked");
+
+            if (affectedPlayerId != 0 && Game1.getOnlineFarmers().Any(p => p.UniqueMultiplayerID == affectedPlayerId && p.UniqueMultiplayerID != Game1.player.UniqueMultiplayerID))
+            {
+                foreach (var kv in connectionToPlayerId.ToList())
+                {
+                    if (kv.Value == affectedPlayerId
+                        && unlinked != null
+                        && HasValidEarlyProof(kv.Key, ResolveRemoteIpByConnectionId(kv.Key), out string connFp, out _)
+                        && string.Equals(connFp, unlinked.Fingerprint, StringComparison.OrdinalIgnoreCase))
+                    {
+                        DisconnectConnectionById(kv.Key, "Tu dispositivo ha sido desvinculado del servidor.");
+                    }
+                }
+            }
+
+            int today = Context.IsWorldReady && Game1.Date != null ? Game1.Date.TotalDays : 0;
+            int time = Context.IsWorldReady ? Game1.timeOfDay : 600;
+            AdminApiModule.EventLog.Append(
+                HostEventTypes.PlayerPairingRevoked,
+                today,
+                time,
+                message,
+                new Dictionary<string, object?>
+                {
+                    ["action"] = "device_unlink",
+                    ["fingerprint"] = unlinked?.Fingerprint,
+                    ["affectedPlayerId"] = affectedPlayerId
+                });
+
+            context.Monitor.Log(message, LogLevel.Info);
+        }
+
+        private void OnConsoleDeviceList(string command, string[] args)
+        {
+            if (context == null) return;
+
+            if (!Context.IsMainPlayer)
+            {
+                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                return;
+            }
+
+            if (args.Length < 1)
+            {
+                context.Monitor.Log("Uso: p4e_device_list <peon_o_nombre>", LogLevel.Warn);
+                return;
+            }
+
+            string targetPlayer = string.Join(" ", args).Trim();
+            PlayerRecord? rec = null;
+            if (long.TryParse(targetPlayer, out long id) && context.WorldState.Players.TryGetValue(id, out PlayerRecord? byId))
+                rec = byId;
+            else
+                rec = context.WorldState.Players.Values.FirstOrDefault(p => p != null && string.Equals(p.PlayerName, targetPlayer, StringComparison.OrdinalIgnoreCase));
+
+            if (rec == null)
+            {
+                context.Monitor.Log($"No se encontró ningún personaje registrado con ID o nombre '{targetPlayer}'.", LogLevel.Warn);
+                return;
+            }
+
+            IReadOnlyList<AuthorizedDevice> devices = ServerDeviceRegistry.GetDevicesByPlayerId(context.WorldState, rec.UniqueMultiplayerID);
+            if (devices.Count == 0)
+            {
+                context.Monitor.Log($"El personaje '{rec.PlayerName}' ({rec.UniqueMultiplayerID}) no tiene dispositivos activos vinculados.", LogLevel.Info);
+                return;
+            }
+
+            context.Monitor.Log($"Dispositivos activos de '{rec.PlayerName}' ({rec.UniqueMultiplayerID}) [{devices.Count}/{context.Config.MaxDevicesPerPlayer}]:", LogLevel.Info);
+            foreach (AuthorizedDevice d in devices)
+            {
+                string shortFp = d.Fingerprint.Length >= 12 ? d.Fingerprint[..12] : d.Fingerprint;
+                bool isPrimary = string.Equals(rec.OwnerToken, d.Fingerprint, StringComparison.OrdinalIgnoreCase);
+                string primaryTag = isPrimary ? " [principal]" : string.Empty;
+                string lastSeen = d.LastSeenUtc != DateTimeOffset.MinValue ? d.LastSeenUtc.ToString("yyyy-MM-dd HH:mm:ssZ") : "nunca";
+                context.Monitor.Log($"  - {shortFp} ({d.Alias}){primaryTag} | etapa={d.ProbationStage} | último={lastSeen} | ip={d.LastSeenIp}", LogLevel.Info);
+            }
         }
 
         private void OnConsolePairRevoke(string command, string[] args)
@@ -1872,6 +2043,19 @@ namespace Pelican4Ever.Modules
                     farmhandUserIds: farmhandUserIds,
                     reservedUnclaimedIds: reservedOtherOffers);
 
+                if (filteredIds.Count == 0
+                    && requireWhitelistForConn
+                    && !string.IsNullOrEmpty(callerIdentity)
+                    && ServerDeviceRegistry.IsDeviceAuthorized(context.WorldState, callerIdentity, out AuthorizedDevice? callerDev)
+                    && callerDev != null
+                    && callerDev.BoundPlayerId != 0
+                    && Game1.getOnlineFarmers().Any(p => p != null && p.UniqueMultiplayerID == callerDev.BoundPlayerId))
+                {
+                    context.Monitor.Log($"[ClientSecurity] Conexión {connectionId} ({callerIdentity[..Math.Min(12, callerIdentity.Length)]}...) rechazada: el peón {callerDev.BoundPlayerId} ya está conectado desde otro dispositivo.", LogLevel.Info);
+                    DisconnectConnectionById(connectionId, "Tu granjero ya está conectado desde otro dispositivo.");
+                    return false;
+                }
+
                 if (filteredIds.Count == 1
                     && availableRefs.TryGetValue(filteredIds[0], out NetRef<Farmer>? offeredRef)
                     && string.IsNullOrWhiteSpace(offeredRef.Value?.userID.Value))
@@ -1893,14 +2077,23 @@ namespace Pelican4Ever.Modules
                 {
                     if (!availableRefs.TryGetValue(id, out NetRef<Farmer>? item))
                         continue;
+                    Farmer? itemFarmer = item.Value;
+                    string? savedUserId = itemFarmer?.userID.Value;
                     try
                     {
+                        if (itemFarmer != null && !string.IsNullOrEmpty(callerIdentity))
+                        {
+                            context.WorldState.Players.TryGetValue(id, out PlayerRecord? rec);
+                            itemFarmer.userID.Value = FarmhandAuthLogic.GetSanitizedFarmhandUserId(context.WorldState, id, rec, callerIdentity);
+                        }
                         item.Serializer = SaveSerializer.GetSerializer(typeof(Farmer));
                         item.WriteFull(binaryWriter);
                     }
                     finally
                     {
                         item.Serializer = null;
+                        if (itemFarmer != null)
+                            itemFarmer.userID.Value = savedUserId;
                     }
                 }
 
@@ -2006,6 +2199,7 @@ namespace Pelican4Ever.Modules
                     }
                     else if (context.WorldState.AuthorizedDevices.TryGetValue(verifiedFingerprint, out AuthorizedDevice? boundDev) && boundDev != null)
                     {
+                        context.Monitor.Log($"[ClientSecurity] Acceso concedido al peón {farmhandId} ('{serverFarmer.Name}') desde dispositivo '{boundDev.Alias}' ({verifiedFingerprint[..12]}...).", LogLevel.Info);
                         if (!string.IsNullOrWhiteSpace(boundDev.Alias) && string.IsNullOrWhiteSpace(playerRecord.DiscordAlias))
                         {
                             playerRecord.DiscordAlias = boundDev.Alias;

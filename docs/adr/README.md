@@ -22,6 +22,7 @@ por otro ADR. La tabla es el índice; el detalle está en cada fichero.
 | [0013](0013-fail-closed-health-and-backup-contract.md) · [EN](0013-fail-closed-health-and-backup-contract.en.md) · [中文](0013-fail-closed-health-and-backup-contract.zh-CN.md) | Arranque *fail-closed*, salud del host (`/health` + watchdog) y contrato de copias con Putre *(antes ADR-0010)* | Propuesto | 2026-11-16 |
 | [0014](0014-coresidencia-propiedad-compartida-y-progreso-individual.md) | Co-residencia: casa, muebles, edificios, animales y mascotas compartidos entre Propietario e Inquilino; resto del progreso individual | Aceptado (amplía 0010) | 2026-12-04 |
 | [0015](0015-voyager-bridge-topology-and-player-state-file.md) | Topología declarativa de mapas puente para Voyager (`pelican-bridge-topology-v1`) y fichero de estado por guardado sin credenciales (`pelican-player-state-v1`) | Aceptado | 2026-12-07 |
+| [0016](0016-multi-device-player-binding.md) | Vinculación de múltiples dispositivos por peón (`p4e_device_link`, tope configurable) y restauración de identidad local desde `GlobalData` | Aceptado (amplía 0007) | 2026-12-09 |
 
 ## Cómo leerlos
 

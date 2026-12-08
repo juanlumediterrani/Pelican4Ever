@@ -263,7 +263,8 @@ namespace Pelican4Ever.Core.Security
             out AuthorizedDevice? authorizedDevice,
             out PlayerRecord? targetPlayer,
             out string message,
-            IReadOnlyCollection<UnpairedHandshakeObservation>? recentObservations = null)
+            IReadOnlyCollection<UnpairedHandshakeObservation>? recentObservations = null,
+            bool keepOtherDevices = false)
         {
             authorizedDevice = null;
             targetPlayer = null;
@@ -287,7 +288,7 @@ namespace Pelican4Ever.Core.Security
             string cleanTarget = targetPlayerIdentifier.Trim();
 
             // 1. Localizar el personaje destino en el estado del servidor
-            targetPlayer = FindTargetPlayer(state, cleanTarget);
+            targetPlayer = ServerDeviceRegistry.FindTargetPlayer(state, cleanTarget);
             if (targetPlayer == null)
             {
                 message = $"No se encontró ningún personaje registrado con ID o nombre '{cleanTarget}'.";
@@ -424,21 +425,24 @@ namespace Pelican4Ever.Core.Security
             if (!string.IsNullOrWhiteSpace(authorizedDevice.DiscordUserId))
                 targetPlayer.DiscordUserId = authorizedDevice.DiscordUserId;
 
+            int revokedPrevious = 0;
+            if (!keepOtherDevices)
+            {
+                foreach (AuthorizedDevice other in ServerDeviceRegistry.GetDevicesByPlayerId(state, targetPlayer.UniqueMultiplayerID))
+                {
+                    if (!string.Equals(other.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
+                    {
+                        other.Status = DeviceStatus.Revoked;
+                        other.BoundPlayerId = 0;
+                        revokedPrevious++;
+                    }
+                }
+            }
+
             string shortFp = fingerprint.Length >= 12 ? fingerprint[..12] : fingerprint;
-            message = $"¡Migración exitosa! Personaje '{targetPlayer.PlayerName}' ({targetPlayer.UniqueMultiplayerID}) vinculado a dispositivo '{authorizedDevice.Alias}' (huella: {shortFp}...). Credenciales legadas retiradas.";
+            string revokedSuffix = revokedPrevious > 0 ? $" ({revokedPrevious} dispositivo(s) anterior(es) revocado(s))." : string.Empty;
+            message = $"¡Migración exitosa! Personaje '{targetPlayer.PlayerName}' ({targetPlayer.UniqueMultiplayerID}) vinculado a dispositivo '{authorizedDevice.Alias}' (huella: {shortFp}...). Credenciales legadas retiradas.{revokedSuffix}";
             return true;
-        }
-
-        private static PlayerRecord? FindTargetPlayer(ServerWorldState state, string cleanTarget)
-        {
-            if (state.Players == null)
-                return null;
-
-            if (long.TryParse(cleanTarget, out long id) && state.Players.TryGetValue(id, out PlayerRecord? byId))
-                return byId;
-
-            return state.Players.Values.FirstOrDefault(p =>
-                p != null && string.Equals(p.PlayerName, cleanTarget, StringComparison.OrdinalIgnoreCase));
         }
 
         private static string ComputeSha256Hex(byte[] data)
