@@ -55,6 +55,15 @@ namespace Pelican4Ever.Modules
         /// <summary>Indica que se debe comprobar la expulsión de un visitante en cuanto finalice un warp en curso.</summary>
         private static bool pendingEvictionCheck;
 
+        /// <summary>
+        /// En un cliente, indica que ya llegó del host el número de residencias (<c>SyncDoorsState</c>), de modo que la
+        /// cadena de puentes activa es la del servidor y no la de la configuración local (TASK-3014).
+        /// </summary>
+        private static bool hostPlazaLayoutSynced;
+
+        /// <summary>Huella corta de la DLL en ejecución para los diagnósticos de retorno (calculada una vez).</summary>
+        private static string? assemblyFingerprint;
+
         /// <summary>Huecos y tipos con los que se construyó la última versión de Data/Locations.</summary>
         private static string slotDataSignature = string.Empty;
         public static List<DoorModel> RegisteredDoors { get; private set; } = new();
@@ -1914,6 +1923,7 @@ namespace Pelican4Ever.Modules
             welcomeNotified = false;
             pendingResidenceWakeSlotId = null;
             pendingEvictionCheck = false;
+            hostPlazaLayoutSynced = false;
             ResetConcurrencyStateOnReturnToTitle();
             RefreshSlotLocationData();
         }
@@ -3918,7 +3928,10 @@ namespace Pelican4Ever.Modules
                     if (!Context.IsMainPlayer)
                     {
                         if (payload.FarmSlotCount > 0)
+                        {
                             context.Config.FarmSlotCount = payload.FarmSlotCount;
+                            hostPlazaLayoutSynced = true;
+                        }
                         context.Config.BypassMinecartUnlockRequirement = payload.BypassMinecartUnlockRequirement;
                         // El cliente adopta la reasignación de portales del host; RefreshSlotLocationData recarga los
                         // mapas porque la firma incluye la tabla aplicada.
@@ -4496,13 +4509,9 @@ namespace Pelican4Ever.Modules
             DoorModel? door = RegisteredDoors.FirstOrDefault(d => string.Equals(d.DefaultSlotId, revokedDoor.FarmSlotId, StringComparison.OrdinalIgnoreCase));
             if (door != null)
             {
-                var returnTarget = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
-                    door.LocationName,
-                    door.Edge,
-                    door.TownTileX,
-                    door.TownTileY,
-                    context.Config.FarmSlotCount,
-                    name => Game1.getLocationFromName(name) != null);
+                var returnTarget = ResolvePlazaReturnTargetFor(door, context.Config.FarmSlotCount);
+                if (returnTarget.IsFallback)
+                    LogPlazaReturnFallback(door, returnTarget, context.Config.FarmSlotCount);
                 targetLoc = returnTarget.TargetLocation;
                 tileX = returnTarget.TileX;
                 tileY = returnTarget.TileY;
@@ -6378,20 +6387,72 @@ namespace Pelican4Ever.Modules
             return true;
         }
 
-        private static void ResolvePlazaReturn(DoorModel door, ref LocationRequest locationRequest, ref int tileX, ref int tileY, ref int facingDirectionAfterWarp)
+        /// <summary>
+        /// Resuelve el retorno a la plaza desde la residencia de <paramref name="door"/>. En un cliente, un puente de la
+        /// cadena confirmada por el host cuenta como destino válido aunque no esté en <c>Game1.locations</c>: no es una
+        /// ubicación permanente y el juego la pide al servidor al viajar (TASK-3014).
+        /// </summary>
+        private static PlazaReturnTarget ResolvePlazaReturnTargetFor(DoorModel door, int slotCount)
         {
-            int slotCount = context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount;
-            var returnTarget = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+            return PlazaTopologyVerifier.ResolvePlazaReturnTarget(
                 door.LocationName,
                 door.Edge,
                 door.TownTileX,
                 door.TownTileY,
                 slotCount,
-                name => Game1.getLocationFromName(name) != null);
+                name => Game1.getLocationFromName(name) != null,
+                hostConfirmedChain: !Context.IsMainPlayer && hostPlazaLayoutSynced);
+        }
+
+        private static void LogPlazaReturnFallback(DoorModel door, PlazaReturnTarget returnTarget, int slotCount)
+        {
+            if (context == null) return;
+
+            string reason = returnTarget.Resolution switch
+            {
+                PlazaReturnResolution.FallbackOutsideActiveChain => "fuera de la cadena activa",
+                PlazaReturnResolution.FallbackLocationNotResolved => "ubicación no resuelta",
+                _ => returnTarget.Resolution.ToString()
+            };
+            string role = Context.IsMainPlayer ? "host" : "cliente";
+            context.Monitor.Log(
+                $"[FarmSlotModule] Retorno de emergencia desde la puerta {door.DoorId}: destino '{door.LocationName}' {reason} " +
+                $"(motivo={returnTarget.Resolution}, slotCount={slotCount}, rol={role}, syncHost={hostPlazaLayoutSynced}, " +
+                $"version={context.Manifest.Version}, dll={GetAssemblyFingerprint()}). Redirigiendo a '{returnTarget.TargetLocation}' ({returnTarget.TileX}, {returnTarget.TileY}).",
+                LogLevel.Warn);
+        }
+
+        private static string GetAssemblyFingerprint()
+        {
+            if (assemblyFingerprint != null) return assemblyFingerprint;
+            try
+            {
+                string path = typeof(FarmSlotModule).Assembly.Location;
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                    return assemblyFingerprint = "desconocida";
+                using var stream = File.OpenRead(path);
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                byte[] hash = sha.ComputeHash(stream);
+                return assemblyFingerprint = Convert.ToHexString(hash, 0, 6).ToLowerInvariant();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return assemblyFingerprint = "desconocida";
+            }
+        }
+
+        private static void ResolvePlazaReturn(DoorModel door, ref LocationRequest locationRequest, ref int tileX, ref int tileY, ref int facingDirectionAfterWarp)
+        {
+            int slotCount = context?.Config.FarmSlotCount ?? HostPlazaLayout.BaseFarmSlotCount;
+            var returnTarget = ResolvePlazaReturnTargetFor(door, slotCount);
 
             if (returnTarget.IsFallback)
             {
-                context?.Monitor.Log($"[FarmSlotModule] Destino de retorno a plaza '{door.LocationName}' para puerta {door.DoorId} no está activo o no existe (slotCount={slotCount}). Redirigiendo a Granja Host central.", LogLevel.Warn);
+                LogPlazaReturnFallback(door, returnTarget, slotCount);
+            }
+            else if (returnTarget.Resolution == PlazaReturnResolution.ResolvedByHost)
+            {
+                context?.Monitor.Log($"[FarmSlotModule] Retorno a plaza '{returnTarget.TargetLocation}' (puerta {door.DoorId}): ubicación no registrada en este cliente; se pide al servidor (cadena confirmada por el host, slotCount={slotCount}).", LogLevel.Trace);
             }
 
             locationRequest = Game1.getLocationRequest(returnTarget.TargetLocation);

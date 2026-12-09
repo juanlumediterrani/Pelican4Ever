@@ -5,7 +5,35 @@ namespace Pelican4Ever.Core.World
 {
     public sealed record PlazaWarpEntry(int SourceX, int SourceY, string TargetLocation, int TargetX, int TargetY);
 
-    public sealed record PlazaReturnTarget(string TargetLocation, int TileX, int TileY, int FacingDirection, bool IsFallback);
+    /// <summary>
+    /// Cómo se resolvió el retorno a la plaza desde una residencia (TASK-3014). Distingue las dos causas
+    /// del retorno de emergencia para que el diagnóstico no las mezcle.
+    /// </summary>
+    public enum PlazaReturnResolution
+    {
+        /// <summary>El destino pertenece a la cadena activa y la ubicación está registrada localmente.</summary>
+        Resolved,
+
+        /// <summary>
+        /// El destino pertenece a la cadena activa confirmada por el host pero no está registrado en este cliente
+        /// (ubicación no permanente que el juego pide al servidor al viajar).
+        /// </summary>
+        ResolvedByHost,
+
+        /// <summary>Retorno de emergencia: el destino no pertenece a la cadena activa para el número de residencias.</summary>
+        FallbackOutsideActiveChain,
+
+        /// <summary>Retorno de emergencia: el destino está en la cadena pero no se pudo resolver ni confirmar.</summary>
+        FallbackLocationNotResolved
+    }
+
+    public sealed record PlazaReturnTarget(
+        string TargetLocation,
+        int TileX,
+        int TileY,
+        int FacingDirection,
+        bool IsFallback,
+        PlazaReturnResolution Resolution = PlazaReturnResolution.Resolved);
 
     /// <summary>
     /// Utilidades puras de dominio para verificación topológica, serialización de warps,
@@ -170,13 +198,20 @@ namespace Pelican4Ever.Core.World
         /// Si no existe o excede la cadena activa (por ejemplo, slotCount reducido), redirige de forma segura
         /// a la Granja Host frente a la casa principal.
         /// </summary>
+        /// <param name="hostConfirmedChain">
+        /// <c>true</c> en un cliente que ya recibió del host el número de residencias. Un puente de la cadena
+        /// activa no es una ubicación permanente: el cliente solo lo registra si su configuración local lo
+        /// declaraba al unirse, y el juego lo pide al servidor al viajar. Con la cadena confirmada por el host,
+        /// que el cliente no lo tenga registrado no justifica el retorno de emergencia (TASK-3014).
+        /// </param>
         public static PlazaReturnTarget ResolvePlazaReturnTarget(
             string? doorLocationName,
             PortalEdge edge,
             int doorX,
             int doorY,
             int farmSlotCount,
-            Func<string, bool> locationExists)
+            Func<string, bool> locationExists,
+            bool hostConfirmedChain = false)
         {
             if (locationExists == null)
                 throw new ArgumentNullException(nameof(locationExists));
@@ -193,14 +228,24 @@ namespace Pelican4Ever.Core.World
                 }
             }
 
-            if (!inChain || !locationExists(dest))
+            PlazaReturnResolution resolution;
+            if (!inChain)
+                resolution = PlazaReturnResolution.FallbackOutsideActiveChain;
+            else if (locationExists(dest))
+                resolution = PlazaReturnResolution.Resolved;
+            else if (hostConfirmedChain)
+                resolution = PlazaReturnResolution.ResolvedByHost;
+            else
+                resolution = PlazaReturnResolution.FallbackLocationNotResolved;
+
+            if (resolution is PlazaReturnResolution.FallbackOutsideActiveChain or PlazaReturnResolution.FallbackLocationNotResolved)
             {
                 var (anchorLoc, ax, ay, anchorFacing) = HostPlazaLayout.GetAnchorReturnTarget(dest);
-                return new PlazaReturnTarget(anchorLoc, ax, ay, anchorFacing, IsFallback: true);
+                return new PlazaReturnTarget(anchorLoc, ax, ay, anchorFacing, IsFallback: true, resolution);
             }
 
             SpatialWarpRouter.GetPlazaReturnCoordinates(edge, doorX, doorY, out int rx, out int ry, out int facing);
-            return new PlazaReturnTarget(dest, rx, ry, facing, IsFallback: false);
+            return new PlazaReturnTarget(dest, rx, ry, facing, IsFallback: false, resolution);
         }
 
         /// <summary>
