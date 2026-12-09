@@ -151,6 +151,73 @@ namespace Pelican4Ever.Tests
             Assert.Equal(16, res.TileY);
         }
 
+        // TASK-3014: un cliente cuya configuración local no declaraba puentes al unirse no registra
+        // Pelican4Ever_Bridge_1 en Game1.locations; con la cadena confirmada por el host debe volver al portal.
+        [Fact]
+        public void ResolvePlazaReturnTarget_Task3014_ActiveBridgeNotLoadedOnClient_WithHostChain_ReturnsToPortal()
+        {
+            var res = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+                "Pelican4Ever_Bridge_1", PortalEdge.North, 8, 1, 8,
+                name => name == HostPlazaLayout.HostFarm,
+                hostConfirmedChain: true);
+
+            Assert.False(res.IsFallback);
+            Assert.Equal(PlazaReturnResolution.ResolvedByHost, res.Resolution);
+            Assert.Equal("Pelican4Ever_Bridge_1", res.TargetLocation);
+            Assert.Equal(8, res.TileX);
+            Assert.Equal(3, res.TileY);
+            Assert.Equal(2, res.FacingDirection);
+        }
+
+        [Fact]
+        public void ResolvePlazaReturnTarget_Task3014_ActiveBridgeLoaded_ResolvesWithoutHostConfirmation()
+        {
+            var res = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+                "Pelican4Ever_Bridge_1", PortalEdge.North, 8, 1, 8, _ => true);
+
+            Assert.False(res.IsFallback);
+            Assert.Equal(PlazaReturnResolution.Resolved, res.Resolution);
+            Assert.Equal("Pelican4Ever_Bridge_1", res.TargetLocation);
+        }
+
+        [Theory]
+        [InlineData(4, "Pelican4Ever_Bridge_1")]
+        [InlineData(8, "Pelican4Ever_Bridge_2")]
+        [InlineData(16, "Pelican4Ever_Bridge_4")]
+        public void ResolvePlazaReturnTarget_Task3014_BridgeOutsideChain_FallsBackEvenWithHostConfirmation(int slotCount, string bridgeName)
+        {
+            var res = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+                bridgeName, PortalEdge.North, 8, 1, slotCount, _ => true, hostConfirmedChain: true);
+
+            Assert.True(res.IsFallback);
+            Assert.Equal(PlazaReturnResolution.FallbackOutsideActiveChain, res.Resolution);
+            Assert.NotEqual(bridgeName, res.TargetLocation);
+        }
+
+        [Fact]
+        public void ResolvePlazaReturnTarget_Task3014_ActiveBridgeNotResolvedWithoutHostConfirmation_FallsBackWithReason()
+        {
+            var res = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+                "Pelican4Ever_Bridge_1", PortalEdge.North, 8, 1, 8, name => name == HostPlazaLayout.HostFarm);
+
+            Assert.True(res.IsFallback);
+            Assert.Equal(PlazaReturnResolution.FallbackLocationNotResolved, res.Resolution);
+            Assert.Equal(HostPlazaLayout.HostFarm, res.TargetLocation);
+            Assert.Equal(64, res.TileX);
+            Assert.Equal(16, res.TileY);
+        }
+
+        [Fact]
+        public void ResolvePlazaReturnTarget_Task3014_HostFarmDoorNeverNeedsHostConfirmation()
+        {
+            var res = PlazaTopologyVerifier.ResolvePlazaReturnTarget(
+                HostPlazaLayout.HostFarm, PortalEdge.South, 25, 28, 8, _ => true);
+
+            Assert.False(res.IsFallback);
+            Assert.Equal(PlazaReturnResolution.Resolved, res.Resolution);
+            Assert.Equal(HostPlazaLayout.HostFarm, res.TargetLocation);
+        }
+
         [Fact]
         public void IsConnected_BfsCorrectlyIdentifiesConnectedAndBlockedTargets()
         {
