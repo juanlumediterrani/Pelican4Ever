@@ -139,6 +139,7 @@ public class RemoteCommandsTests
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_doors"));
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_claim_list"));
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_pair_list"));
+        Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_device_list"));
         Assert.Equal(RemoteCommandRisk.Read, Risk("p4e_probation_status"));
         Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_checkpoint_now"));
         Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_admit"));
@@ -147,6 +148,8 @@ public class RemoteCommandsTests
         Assert.Equal(RemoteCommandRisk.Safe, Risk("p4e_probation_blacklist"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_pair_approve"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_migrate_player"));
+        Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_device_link"));
+        Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_device_unlink"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_claim_reset"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_pair_revoke"));
         Assert.Equal(RemoteCommandRisk.Sensitive, Risk("p4e_blacklist_remove"));
@@ -181,6 +184,16 @@ public class RemoteCommandsTests
 
         Assert.Null(Validate("p4e_pair_revoke", "alice_dc"));
         Assert.NotNull(Validate("p4e_pair_revoke"));
+
+        Assert.Null(Validate("p4e_device_list", "mTx"));
+        Assert.NotNull(Validate("p4e_device_list"));
+        Assert.NotNull(Validate("p4e_device_list", "mTx", "extra"));
+
+        Assert.Null(Validate("p4e_device_link", "abcdef012345", "mTx"));
+        Assert.NotNull(Validate("p4e_device_link", "abcdef012345"));
+
+        Assert.Null(Validate("p4e_device_unlink", "abcdef012345"));
+        Assert.NotNull(Validate("p4e_device_unlink"));
     }
 
     [Fact]

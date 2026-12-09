@@ -2,7 +2,7 @@
 
 * **Estado:** Aceptado
 * **Fecha:** 2026-12-09
-* **Ámbito:** `Pelican4Ever.Core/Security/{ServerDeviceRegistry,FarmhandAuthLogic,DeviceMigrationLogic}.cs`, `Pelican4Ever.Core/Config/ServerConfig.cs`, `Pelican4Ever/Modules/ClientSecurityModule.cs`, `Pelican4Ever/Framework/ClientIdentity.cs`
+* **Ámbito:** `Pelican4Ever.Core/Security/{ServerDeviceRegistry,FarmhandAuthLogic,DeviceMigrationLogic}.cs`, `Pelican4Ever.Core/Admin/RemoteCommands.cs`, `Pelican4Ever.Core/Config/ServerConfig.cs`, `Pelican4Ever/Modules/ClientSecurityModule.cs`, `Pelican4Ever/Framework/ClientIdentity.cs`
 * **Amplía:** [ADR-0007](0007-dispositivo-identidad-y-acceso-seguro.md)
 
 ## Contexto
@@ -24,12 +24,13 @@
 2. **Serialización de `farmer.userID.Value` por receptor:**
    - `FarmhandAuthLogic.GetSanitizedFarmhandUserId(state, playerId, record, viewerFingerprint)` devuelve la huella digital del receptor cuando está vinculado al peón solicitado.
    - En `ClientSecurityModule.Prefix_SendAvailableFarmhands`, `farmer.userID.Value` se ajusta temporalmente para el receptor durante la serialización de `WriteFull` y se restaura en `finally`, manteniendo compatibilidad con clientes `0.6.x` sin subir `MinCompatibleClientVersion`.
+   - En `ClientSecurityModule.Prefix_CheckFarmhandRequest`, una vez superada la autorización ECDSA de la ranura (`AllowedClaimedNew` o `AllowedExisting`), el servidor alinea `serverFarmer.userID.Value` con la huella verificada del dispositivo entrante antes de ceder a vanilla `GameServer.authCheck(userId, farmer2)`, evitando que la comprobación nativa rechace a un segundo dispositivo autorizado.
 3. **Gestión explícita frente a migración:**
-   - Se añaden los comandos de consola en el host:
-     - `p4e_device_link <huella_o_prefijo> <peon_o_nombre>`: vincula un dispositivo autorizado o en observación ECDSA reciente (15 min) al peón indicado, heredando su `ProbationStage`, `GraduatedAtUtc` e `InvitedBy` del dispositivo principal sin revocar los existentes.
-     - `p4e_device_unlink <huella_o_prefijo>`: desvincula y revoca un dispositivo concreto; si era el principal (`OwnerToken`), promueve al siguiente dispositivo activo del peón.
-     - `p4e_device_list <peon_o_nombre>`: lista los dispositivos activos vinculados al peón.
-   - `DeviceMigrationLogic.MigratePlayer` (`p4e_migrate_player`) representa sustitución por pérdida de dispositivo y revoca por defecto los dispositivos anteriores vinculados al mismo peón (`keepOtherDevices = false`).
+   - Se añaden los comandos de consola en el host y se exponen en `RemoteCommandCatalog` (`POST /api/v1/host/command`):
+     - `p4e_device_link <huella_o_prefijo> <peon_o_nombre>` (`Sensitive`): vincula un dispositivo autorizado o en observación ECDSA reciente (15 min) al peón indicado, heredando su `ProbationStage`, `GraduatedAtUtc` e `InvitedBy` del dispositivo principal sin revocar los existentes.
+     - `p4e_device_unlink <huella_o_prefijo>` (`Sensitive`): desvincula y revoca un dispositivo concreto; si era el principal (`OwnerToken`), promueve al siguiente dispositivo activo del peón.
+     - `p4e_device_list <peon_o_nombre>` (`Read`): lista los dispositivos activos vinculados al peón.
+   - `DeviceMigrationLogic.MigratePlayer` (`p4e_migrate_player`) representa sustitución por pérdida de dispositivo y revoca por defecto los dispositivos anteriores vinculados al mismo peón (`keepOtherDevices = false`), incluso si `OwnerToken` ya apuntaba al dispositivo nuevo.
 4. **Respaldo de identidad local en el cliente (`ClientIdentity`):**
    - Si falta `data/device_key.json` (y su `.tmp`), `ClientIdentity.InitializeDeviceKey` restaura automáticamente la clave PKCS#8 desde `GlobalData` (`pelican4ever-device-key`) antes de generar una nueva.
    - Nunca sobrescribe una clave previa distinta en `GlobalData` sin archivarla primero en `pelican4ever-device-key-prev` y registrar un aviso en el log.

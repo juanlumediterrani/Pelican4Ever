@@ -372,8 +372,13 @@ namespace Pelican4Ever.Core.Security
                 return false;
             }
 
-            // 3. Idempotencia: si ya estaba migrado exactamente a este peón y dispositivo
-            if (string.Equals(targetPlayer.OwnerToken, fingerprint, StringComparison.OrdinalIgnoreCase) &&
+            // 3. Idempotencia: si ya estaba migrado exactamente a este peón y dispositivo (y no quedan otros por revocar)
+            bool hasOtherActiveDevices = !keepOtherDevices && ServerDeviceRegistry
+                .GetDevicesByPlayerId(state, targetPlayer.UniqueMultiplayerID)
+                .Any(d => !string.Equals(d.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase));
+
+            if (!hasOtherActiveDevices &&
+                string.Equals(targetPlayer.OwnerToken, fingerprint, StringComparison.OrdinalIgnoreCase) &&
                 state.AuthorizedDevices.TryGetValue(fingerprint, out AuthorizedDevice? alreadyMigrated) &&
                 alreadyMigrated != null &&
                 alreadyMigrated.BoundPlayerId == targetPlayer.UniqueMultiplayerID &&

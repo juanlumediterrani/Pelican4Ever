@@ -155,6 +155,13 @@ namespace Pelican4Ever.Tests.Security
             bool okKeep = DeviceMigrationLogic.MigratePlayer(state, extraDev.GetFingerprint(), "mTx", BaseTime.AddMinutes(10), out _, out _, out _, keepOtherDevices: true);
             Assert.True(okKeep);
             Assert.Equal(2, ServerDeviceRegistry.GetDevicesByPlayerId(state, playerId).Count);
+
+            // Aunque OwnerToken ya coincida con extraDev, MigratePlayer (keepOtherDevices: false) revoca el dispositivo anterior restante
+            bool okCleanup = DeviceMigrationLogic.MigratePlayer(state, extraDev.GetFingerprint(), "mTx", BaseTime.AddMinutes(15), out _, out _, out string cleanupMsg);
+            Assert.True(okCleanup, cleanupMsg);
+            Assert.Equal(DeviceStatus.Revoked, state.AuthorizedDevices[newDev.GetFingerprint()].Status);
+            Assert.Equal(0L, state.AuthorizedDevices[newDev.GetFingerprint()].BoundPlayerId);
+            Assert.Single(ServerDeviceRegistry.GetDevicesByPlayerId(state, playerId));
         }
 
         [Fact]

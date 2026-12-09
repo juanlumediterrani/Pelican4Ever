@@ -619,13 +619,13 @@ namespace Pelican4Ever.Modules
 
             if (!Context.IsMainPlayer)
             {
-                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                FailCommand("Este comando solo puede ejecutarse en el Host.");
                 return;
             }
 
             if (args.Length < 2)
             {
-                context.Monitor.Log("Uso: p4e_device_link <huella_o_prefijo> <peon_o_nombre>", LogLevel.Warn);
+                FailCommand("Uso: p4e_device_link <huella_o_prefijo> <peon_o_nombre>");
                 return;
             }
 
@@ -645,7 +645,7 @@ namespace Pelican4Ever.Modules
                     out string message,
                     observations))
             {
-                context.Monitor.Log(message, LogLevel.Warn);
+                FailCommand(message);
                 return;
             }
 
@@ -677,13 +677,13 @@ namespace Pelican4Ever.Modules
 
             if (!Context.IsMainPlayer)
             {
-                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                FailCommand("Este comando solo puede ejecutarse en el Host.");
                 return;
             }
 
             if (args.Length < 1)
             {
-                context.Monitor.Log("Uso: p4e_device_unlink <huella_o_prefijo>", LogLevel.Warn);
+                FailCommand("Uso: p4e_device_unlink <huella_o_prefijo>");
                 return;
             }
 
@@ -695,7 +695,7 @@ namespace Pelican4Ever.Modules
                     out long affectedPlayerId,
                     out string message))
             {
-                context.Monitor.Log(message, LogLevel.Warn);
+                FailCommand(message);
                 return;
             }
 
@@ -740,13 +740,13 @@ namespace Pelican4Ever.Modules
 
             if (!Context.IsMainPlayer)
             {
-                context.Monitor.Log("Este comando solo puede ejecutarse en el Host.", LogLevel.Warn);
+                FailCommand("Este comando solo puede ejecutarse en el Host.");
                 return;
             }
 
             if (args.Length < 1)
             {
-                context.Monitor.Log("Uso: p4e_device_list <peon_o_nombre>", LogLevel.Warn);
+                FailCommand("Uso: p4e_device_list <peon_o_nombre>");
                 return;
             }
 
@@ -759,7 +759,7 @@ namespace Pelican4Ever.Modules
 
             if (rec == null)
             {
-                context.Monitor.Log($"No se encontró ningún personaje registrado con ID o nombre '{targetPlayer}'.", LogLevel.Warn);
+                FailCommand($"No se encontró ningún personaje registrado con ID o nombre '{targetPlayer}'.");
                 return;
             }
 
@@ -2214,6 +2214,8 @@ namespace Pelican4Ever.Modules
                             PersistenceModule.FlushToSaveData(context, "DiscordIdentitySync");
                     }
 
+                    // Vanilla GameServer.authCheck compara farmhandData[id].userID.Value == userId; alinear con el dispositivo autorizado que entra.
+                    serverFarmer.userID.Value = verifiedFingerprint;
                     userId = verifiedFingerprint;
                     connectionToPlayerId[connectionId] = farmhandId;
                     playerToConnectionId[farmhandId] = connectionId;
@@ -2244,6 +2246,11 @@ namespace Pelican4Ever.Modules
                         }
                         SavePairingSidecar();
                         PersistenceModule.FlushToSaveData(context, "SlotClaimed");
+                    }
+                    else if (ServerDeviceRegistry.IsDeviceBoundToPlayer(context.WorldState, verifiedFp, farmhandId)
+                             || string.Equals(playerRecord.OwnerToken.Trim(), verifiedFp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        serverFarmer.userID.Value = verifiedFp;
                     }
 
                     userId = verifiedFp;
