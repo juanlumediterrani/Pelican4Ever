@@ -2894,3 +2894,29 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
     2. Cierre completo de los 14 huecos en Core, Mod, API REST, i18n, Tests y Brain (`ADR-0011` + `host-api.md` + `AGENTS.md` + `verify_brain.py`).
     3. `dotnet build` (`0` advertencias), `dotnet test`, `verify_brain.py` y `calc_min_client_version.py` en verde.
   * **Resolución:** Integrado en worktree limpio manteniendo intacto el WIP local de `main`; implementados parciales de `FarmSlotModule.Concurrency.cs` y `ClientLabRenderModule.cs`, resueltos los 14 huecos y actualizados tests y Brain manteniendo `ADR-0011` en `Propuesto` hasta ejecutar el banco en vivo.
+
+---
+
+### Incidencias de residencia y acceso (registradas desde ramas `backlog/*`, 9-dic-2026)
+
+- [ ] **TASK-3014 · Retorno de emergencia prematuro desde residencia con puente asignado**
+  * **Prioridad:** Alta. **Estado:** corrección integrada en `main` (`4e2a18e`, merge `96f5249`); falta la prueba real controlada (criterio 3).
+  * **Observación:** En una prueba, la residencia estaba asignada a `Farm_Portal_05` en `Pelican4Ever_Bridge_1`; al salir por el sur, el cliente registró que el puente no estaba activo o no existía y aplicó el retorno de emergencia a la granja host. Más tarde se accedió a `Bridge_1` caminando desde `Farm`. La puerta asignada era correcta; el síntoma se produjo en Pelican cliente, no en el planificador Voyager.
+  * **Causa acreditada en código:** un farmhand crea sus ubicaciones al unirse con el `FarmSlotCount` local, antes de recibir `SyncDoorsState`; con una config local de 4 residencias `Bridge_1` nunca entra en `Game1.locations` del cliente. `PlazaTopologyVerifier` acepta ahora la cadena confirmada por el host (`hostConfirmedChain`) y el aviso de emergencia registra motivo, `slotCount`, rol, sincronización, versión y huella de la DLL. Regla en ADR-0005.
+  * **Criterios de aceptación:**
+    1. [x] Diagnóstico distingue puente fuera de cadena, ubicación no resuelta y destino válido; identifica versión/hash sin exponer datos sensibles.
+    2. [x] Pruebas reproducibles (`PlazaTopologyVerifierTests`) cubren puente activo aún no cargado, puente activo disponible y puente inactivo o inexistente, sin degradar el fallback seguro.
+    3. [ ] Con instalación de desarrollo reversible y cliente único, una prueba real controlada acredita el retorno desde la residencia al portal asignado; registra build, configuración, resultado y recuperación ante fallo.
+    4. No modificar producción ni servidor durante pruebas sin autorización específica.
+  * **Relacionada:** SV-992 (stardew-voyager) cubre la publicación de topología en Voyager, no este fallo de ejecución.
+
+- [ ] **TASK-3015 · Asociar un peón a más de un dispositivo autorizado**
+  * **Prioridad:** Media. **Estado:** implementación integrada en `main` (`30ce687`, [ADR-0016](docs/adr/0016-multi-device-player-binding.md); comandos `p4e_device_*` en `e116ca6`); falta la prueba en entorno aislado (criterio 4). Registrada en la rama `backlog/peon-multidispositivo` como `TASK-3014`; renumerada porque ese ID lo tomó el retorno de residencia.
+  * **Objetivo:** permitir que un mismo jugador acceda a su peón desde más de un dispositivo, sin crear un personaje nuevo ni perder su progreso.
+  * **Alcance:** asociación y selección del peón entre dispositivos autorizados, compatible con el control de acceso existente; flujo de vinculación y revocación y comportamiento ante sesiones simultáneas sin debilitar la autenticación; interacción con `TASK-2404` y ADR-0007.
+  * **Criterios de aceptación:**
+    1. Dos dispositivos autorizados del mismo jugador pueden acceder al mismo peón de forma sucesiva y conservar su progreso tras reconectar.
+    2. Un dispositivo no autorizado no puede acceder al peón; revocar uno no desvincula los demás.
+    3. Las conexiones simultáneas al mismo peón se gestionan de forma explícita sin duplicar ni corromper su estado.
+    4. [ ] Las asociaciones existentes siguen funcionando tras la actualización; pruebas automatizadas (`MultiDeviceBindingTests`) y una prueba en entorno aislado documentan el comportamiento.
+  * **Fuera de alcance:** despliegue en producción o modificación de partidas reales sin autorización específica.
