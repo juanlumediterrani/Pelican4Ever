@@ -2920,3 +2920,11 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
     3. Las conexiones simultáneas al mismo peón se gestionan de forma explícita sin duplicar ni corromper su estado.
     4. [ ] Las asociaciones existentes siguen funcionando tras la actualización; pruebas automatizadas (`MultiDeviceBindingTests`) y una prueba en entorno aislado documentan el comportamiento.
   * **Fuera de alcance:** despliegue en producción o modificación de partidas reales sin autorización específica.
+
+- [ ] **TASK-3016 · Sombras del acantilado y transición de hierba en el desfiladero norte de `Farm_Portal_01`**
+  * **Prioridad:** Baja. **Estado:** pendiente; el trabajo está en la rama local `residences-improvements` (`497f783`, `1096f90`, 24-nov-2026), 47 commits por detrás de `main` el 9-dic-2026.
+  * **Contexto:** Los dos commits cambian los índices de tesela de `Back` que `FarmSlotModule` pinta en el desfiladero (columna derecha `rx` y columnas 18–19, filas 0–8) para suavizar la hierba y añadir la sombra derecha del acantilado. Al llevarlos sobre `main` chocan con cambios posteriores del mismo bloque; elegir teselas sin verlas en el juego no es fiable.
+  * **Criterios de aceptación:**
+    1. Rama corta desde `main` con el bloque reconciliado; `dotnet build` sin advertencias y `dotnet test` en verde.
+    2. Captura en juego (cliente de desarrollo) del desfiladero antes y después, sin huecos ni sombras cortadas.
+    3. Si la Épica 28 (TMX paralelos) ya cubre este mapa, el retoque se hace en el TMX y la rama se borra sin integrar.
