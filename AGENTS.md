@@ -46,6 +46,10 @@
   - Paridad 1:1 entre `HostApiCatalog.Routes` ([`HostApiContract.cs`](Pelican4Ever.Core/Admin/HostApiContract.cs)) y las cabeceras `### \`METHOD /api/v1/host/...\`` de [`docs/host-api.md`](docs/host-api.md).
   - Clasificación de módulos `ModuleSide.Host` y suelo `MinCompatibleClientVersion` en [`ClientVersionPolicy.cs`](Pelican4Ever.Core/Networking/ClientVersionPolicy.cs) y [`scripts/calc_min_client_version.py`](scripts/calc_min_client_version.py) ([`ADR-0012`](docs/adr/0012-client-version-compatibility-and-branching.md)).
   - Integridad estructural del Brain verificada por [`BrainDocsContractTests.cs`](Pelican4Ever.Tests/BrainDocsContractTests.cs) y [`scripts/verify_brain.py`](scripts/verify_brain.py).
+- **Release compilada al subir la versión en `main`:** cada incremento de `Version` en `Pelican4Ever/manifest.json` integrado en `main` se cierra con una **GitHub Release publicada en este repositorio**, con el ZIP compilado del mod como archivo adjunto. Un merge que no suba esa versión no dispara una release.
+  - Compila en configuración Release desde el commit exacto de `main` que contiene esa versión, en una copia limpia, con las dependencias compatibles y sin instalar el mod automáticamente. Pasa las pruebas del repositorio y comprueba que ese ZIP carga en SMAPI en una partida de prueba aislada. No uses la partida de producción para esa comprobación.
+  - Usa la etiqueta de esa versión según la convención del repo y verifica que apunta al commit probado. Si ya existe, no la muevas. Publica el mismo ZIP que se probó, no una recompilación, y comprueba que el SHA-256 del archivo en GitHub coincide. Un tag, un borrador o el ZIP automático de código fuente no cuentan como release terminada.
+  - Si falta alguna prueba o el permiso de publicación, deja la release pendiente e indica el motivo. Publicar en GitHub no despliega el mod.
 
 ---
 
