@@ -23,3 +23,10 @@ La inspección de `Stardew Valley.dll` reveló tres restricciones del motor:
 
 * **Positivas:** Guardado y recarga 100% compatibles con `SaveGame.loadDataToLocations`; Robin permite construir edificios sin parches adicionales; para 4 jugadores el tráfico de `AlwaysActive = true` es despreciable.
 * **Negativas:** En el MVP todos los jugadores comparten el mismo diseño de mapa de granja (Estándar) y el límite por defecto es de 4 propietarios.
+
+## Nota de implementación (2026-12-10): tipo de residencia al cargar
+
+La decisión original (todas Estándar) quedó ampliada por las plantillas de tipo de granja por residencia (`FarmTemplateCatalog`). Como `mapPath` no se guarda con la partida, el mapa de cada residencia y anexo sale de `Data/Locations` (`CreateOnLoad`) en el momento de la carga. Por eso `ServerWorldState` se lee en la etapa `SaveParsed` de SMAPI (antes de `loadForNewGame`), y `FarmSlotModule` reconstruye ahí `Data/Locations`: cada residencia nace con el mapa de su tipo y los objetos guardados se vuelcan sobre ese mapa.
+
+En `SaveLoaded`, `ApplyFarmTemplate` ya no retira objetos del agua ni de los muros. Antes, cada arranque del host cargaba las residencias no estándar con `Maps/Farm` y la corrección posterior borraba lo que el mapa real tiene en el agua, incluidas las trampas para cangrejos. La limpieza solo se mantiene en los cambios de mapa en caliente sin regenerar (`p4e_farm_populate`).
+
