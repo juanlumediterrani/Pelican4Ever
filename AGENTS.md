@@ -30,9 +30,10 @@
 ## 2. Invariantes Críticos del Sistema y Entorno
 
 - **Plataforma y SDK:** Stardew Valley `1.6.15`, SMAPI `4.1+`, solución `.NET 6` (`AnyCPU` multiplataforma sin `<RuntimeIdentifier>`) compilada con el SDK `.NET 8.0.427` clavado en [`global.json`](global.json). Cero advertencias toleradas (`TreatWarningsAsErrors = true`, `Nullable = enable`).
-- **Higiene Git y protección de `dev` / runtime del jugador:**
-  - Comprueba siempre `git status -s` antes de compilar o cambiar de rama: `dev` suele contener trabajo en curso sin commitear (WIP). Nunca hagas `stash`, `checkout --` ni reviertas WIP ajeno.
-  - Si necesitas preparar un fix o release sobre `main` sin perturbar `dev`, usa un `git worktree` temporal limpio y elimínalo al acabar.
+- **Higiene Git y protección del WIP / runtime del jugador:**
+  - No hay rama `dev` (retirada el `2026-12-10`): `main` es la única rama permanente y cada cambio nace en una rama corta (`fix/...`, `feat/...`, `chore/...`) que se fusiona a `main` ([`ADR-0012`](docs/adr/0012-client-version-compatibility-and-branching.md)).
+  - Comprueba siempre `git status -s` antes de compilar o cambiar de rama: el checkout principal puede contener trabajo en curso sin commitear (WIP). Nunca hagas `stash`, `checkout --` ni reviertas WIP ajeno.
+  - Si necesitas preparar un fix o release sobre `main` sin perturbar ese WIP, usa un `git worktree` temporal limpio y elimínalo al acabar.
   - En compilaciones de prueba o validación añade **siempre** `-p:EnableModDeploy=false -p:EnableModZip=false` para no sobrescribir `~/.steam/.../Stardew Valley/Mods/`.
 - **Frontera `Core` vs `Mod`:**
   - Toda lógica pura de dominio va en [`Pelican4Ever.Core/`](Pelican4Ever.Core/Pelican4Ever.Core.csproj) (**cero** referencias a `StardewValley`, `SMAPI`, `MonoGame` o `Harmony`) con pruebas xUnit en [`Pelican4Ever.Tests/`](Pelican4Ever.Tests/Pelican4Ever.Tests.csproj).
@@ -71,7 +72,7 @@ Antes de diseñar o editar archivos en una zona del repositorio, carga **únicam
 | `Core/World/{RecipeFallbackLogic,FurnaceUnlockLogic}.cs`, `Modules/{FurnaceUnlockModule,RecipeFallbackModule}.cs` | [`recipe-unlock-parity.md`](docs/backlog/recipe-unlock-parity.md) | Entrega de `mailForTomorrow` en rollover y redes de seguridad de recetas de evento |
 | `Pelican4Ever.Core/{Chat,Festivals,Pets,Localization}/*`, `Pelican4Ever/i18n/*`, `Modules/{ChatChannelModule,Festival*,ClientPetAdoptionModule,NitvProgression}.cs` | [`design.md`](design.md) (§4.3–4.5, `RNF-04`), [`architecture.md`](architecture.md) (§4.4–4.5) | Chat espacial/global, festivales desacoplados, mascotas de cliente, colección individual NITV e `i18n` |
 | `Pelican4Ever/Modules/AgentCosmeticsModule.cs`, `Core/Players/{AgentBodyPreset,AgentToolOffset,FarmerAppearancePreset}.cs`, `Pelican4Ever/assets/skins/*`, `agents/*`, `scripts/dr4co_*` | [`agents/README.md`](agents/README.md), `.agents/skills/pixel-art/SKILL.md`, `.agents/skills/pelican4ever-dev/SKILL.md` | Hojas 126 cuadros de `Dr4co`/`Putre`, offsets de herramientas, sprites y laboratorio |
-| `deploy/*`, `docker-compose.yml`, `config.example.json`, `.github/*` | [`host-vps.md`](docs/despliegue/host-vps.md), [`host-local.md`](docs/despliegue/host-local.md), [`cliente.md`](docs/despliegue/cliente.md), [`servidor-preview.md`](docs/servidor-preview.md), [`ADR-0012`](docs/adr/0012-client-version-compatibility-and-branching.md) | Despliegue 24/7 en Linux/VPS, firewall `24642/udp`, CI, cascada `main -> dev` y ramas cortas |
+| `deploy/*`, `docker-compose.yml`, `config.example.json`, `.github/*` | [`host-vps.md`](docs/despliegue/host-vps.md), [`host-local.md`](docs/despliegue/host-local.md), [`cliente.md`](docs/despliegue/cliente.md), [`servidor-preview.md`](docs/servidor-preview.md), [`ADR-0012`](docs/adr/0012-client-version-compatibility-and-branching.md) | Despliegue 24/7 en Linux/VPS, firewall `24642/udp`, CI sobre `main` y ramas cortas |
 
 ---
 

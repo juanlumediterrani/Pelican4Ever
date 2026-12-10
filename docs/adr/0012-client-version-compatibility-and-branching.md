@@ -53,8 +53,8 @@ Se mantiene **un único mod (`Pelican4Ever`)** compartido por host y clientes, y
 ### Forma 2 · Flujo de ramas cortas sobre `main`
 
 1. **`main` es la rama estable y desplegable.** Cada fix o feature acotado nace en una rama corta desde `main` (`fix/...`, `feat/...`) y se fusiona a `main` en cuanto supera `dotnet test` y las comprobaciones aplicables.
-2. **Aislamiento de WIP mediante `git worktree`:** cuando hay trabajo en curso sin commitear en el checkout principal (p. ej. experimentos o pruebas vivas en `dev`), los parches y releases hacia `main` se preparan en un `git worktree` temporal limpio en vez de esperar a que termine el WIP o mezclarlo.
-3. **Papel de `dev`:** mientras `dev` exista como rama de integración, recibe automáticamente los cambios de `main` mediante la cascada de CI (`.github/workflows/cascada-ramas.yml`), pero deja de ser un cuello de botella obligatorio para promover fixes independientes.
+2. **Aislamiento de WIP mediante `git worktree`:** cuando hay trabajo en curso sin commitear en el checkout principal (p. ej. experimentos o pruebas vivas), los parches y releases hacia `main` se preparan en un `git worktree` temporal limpio en vez de esperar a que termine el WIP o mezclarlo.
+3. **Sin rama de integración larga:** `main` es la única rama permanente. La rama `dev` se retiró el `2026-12-10`, una vez absorbida por completo en `main`, y con ella la cascada de CI `main -> dev` (`.github/workflows/cascada-ramas.yml` y `.github/scripts/cascada.sh`). La CI (`.github/workflows/ci.yml`) se ejecuta en cada push a `main` y en cada pull request.
 
 ### Nota de evolución futura (descartada por ahora)
 

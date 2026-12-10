@@ -73,4 +73,4 @@ Revisa los ADRs y contratos que reporte el enrutamiento para confirmar que el ca
    ```
    - Deposita el artefacto `.zip` limpio en `/home/mtx/Documentos/Niu D'Ocells/produccio/externa/Pelican4Ever Servidor/mods/` (conservando versión actual + anterior), regenera `SHA256SUMS` y actualiza `SERVEI.md` y `produccio/README.md` (nunca `~/Documentos/Producción/`).
    - Para tareas de gestión empresarial o hitos en vivo, registra/cierra en ERPNext (`PROJ-0005`, `DEC-0001`).
-4. **Higiene Git (`dev` WIP):** verifica con `git status --short` que no mezclaste ni revertiste archivos de trabajo en curso ajenos a tu tarea.
+4. **Higiene Git (WIP del checkout):** verifica con `git status --short` que no mezclaste ni revertiste archivos de trabajo en curso ajenos a tu tarea.
