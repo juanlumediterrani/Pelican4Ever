@@ -35,6 +35,7 @@ namespace Pelican4Ever.Modules
         private static int lastSellBlockedTick = -100;
         private static readonly List<MailOrderItemLine> activeShopBuffer = new();
         private static int activeShopExpectedDeliveryDay;
+        private static readonly MailOrderPurchaseCaptureState purchaseCapture = new();
 
         // Caché de pedidos pendientes en clientes (sincronizada desde el Host)
         private static List<PendingMailItemOrder> clientSyncedItemOrders = new();
@@ -78,11 +79,27 @@ namespace Pelican4Ever.Modules
                 criticality: PatchCriticality.Experience);
 
             PatchSafe(harmony, "ShopMenu.tryToPurchaseItem",
-                AccessTools.Method(typeof(ShopMenu), "tryToPurchaseItem",
-                    new[] { typeof(ISalable), typeof(ISalable), typeof(int), typeof(int), typeof(int) }),
+                AndroidMenuCompat.ResolveShopTryToPurchaseMethod(),
                 prefix: new HarmonyMethod(typeof(MailOrderModule), nameof(Prefix_ShopMenu_TryToPurchaseItem)),
                 postfix: new HarmonyMethod(typeof(MailOrderModule), nameof(Postfix_ShopMenu_TryToPurchaseItem)),
+                finalizer: new HarmonyMethod(typeof(MailOrderModule), nameof(Finalizer_ShopMenu_TryToPurchaseItem)),
                 criticality: PatchCriticality.Integrity);
+
+            PatchSafe(harmony, "Farmer.addItemToInventoryBool",
+                AccessTools.Method(typeof(Farmer), nameof(Farmer.addItemToInventoryBool), new[] { typeof(Item), typeof(bool) }),
+                prefix: new HarmonyMethod(typeof(MailOrderModule), nameof(Prefix_Farmer_AddItemToInventoryBool)),
+                criticality: PatchCriticality.Integrity);
+
+            PatchSafe(harmony, "Farmer.addItemToInventory",
+                AccessTools.Method(typeof(Farmer), nameof(Farmer.addItemToInventory), new[] { typeof(Item), typeof(List<Item>) }),
+                prefix: new HarmonyMethod(typeof(MailOrderModule), nameof(Prefix_Farmer_AddItemToInventory)),
+                criticality: PatchCriticality.Integrity);
+
+            PatchSafe(harmony, "Farmer.fakeAddItemToInventoryBool",
+                AccessTools.Method(typeof(Farmer), "fakeAddItemToInventoryBool", new[] { typeof(Item) }),
+                prefix: new HarmonyMethod(typeof(MailOrderModule), nameof(Prefix_Farmer_FakeAddItemToInventoryBool)),
+                criticality: PatchCriticality.Experience,
+                optional: true);
 
             PatchSafe(harmony, "ShopMenu.highlightItemToSell",
                 AccessTools.Method(typeof(ShopMenu), nameof(ShopMenu.highlightItemToSell), new[] { typeof(Item) }),
@@ -111,12 +128,14 @@ namespace Pelican4Ever.Modules
             System.Reflection.MethodBase? original,
             HarmonyMethod? prefix = null,
             HarmonyMethod? postfix = null,
-            PatchCriticality criticality = PatchCriticality.Experience)
+            PatchCriticality criticality = PatchCriticality.Experience,
+            HarmonyMethod? finalizer = null,
+            bool optional = false)
         {
             if (context == null)
                 return;
 
-            context.Patch($"MailOrder.{label}", "MailOrder", criticality, original, prefix, postfix);
+            context.Patch($"MailOrder.{label}", "MailOrder", criticality, original, prefix, postfix, finalizer: finalizer, optional: optional);
             _ = harmony;
         }
 
@@ -231,6 +250,7 @@ namespace Pelican4Ever.Modules
             lastSellBlockedTick = -100;
             activeShopBuffer.Clear();
             activeShopExpectedDeliveryDay = 0;
+            purchaseCapture.AbortPurchase();
             ResetRobinSession();
             ResetMarnieSession();
             ResetClintSession();
@@ -613,6 +633,9 @@ namespace Pelican4Ever.Modules
             if (!IsMailOrderShopMenu(menu))
                 return false;
 
+            if (!AndroidMenuCompat.IsShopInventoryVisible(menu))
+                return false;
+
             if (menu.safetyTimer > 0 || menu.heldItem != null || menu.readOnly || menu.inventory == null)
                 return false;
 
@@ -642,42 +665,103 @@ namespace Pelican4Ever.Modules
                 Game1.addHUDMessage(new HUDMessage(message, HUDMessage.error_type));
         }
 
-        private static int prePurchaseMoney;
-
-        public static void Prefix_ShopMenu_TryToPurchaseItem(ShopMenu __instance)
+        public static void Prefix_ShopMenu_TryToPurchaseItem(ShopMenu __instance, ISalable item)
         {
-            if (activeShopOrderId == null || !string.Equals(__instance.ShopId, activeShopOrderId, StringComparison.Ordinal))
+            if (activeShopOrderId == null
+                || !string.Equals(__instance.ShopId, activeShopOrderId, StringComparison.Ordinal)
+                || !IsMailOrderShopMenu(__instance))
+            {
+                return;
+            }
+
+            if (item != null && item.IsRecipe)
                 return;
 
-            prePurchaseMoney = Game1.player.Money;
+            purchaseCapture.BeginPurchase(Game1.player.Money);
+        }
+
+        public static bool Prefix_Farmer_AddItemToInventoryBool(Farmer __instance, Item? item, ref bool __result)
+        {
+            if (__instance == null || item == null)
+                return true;
+
+            if (!purchaseCapture.TryInterceptInventoryAdd(
+                    item.QualifiedItemId,
+                    item.DisplayName,
+                    item.Stack,
+                    item.Quality,
+                    item.IsRecipe,
+                    __instance.IsLocalPlayer,
+                    itemToken: item))
+            {
+                return true;
+            }
+
+            __result = true;
+            return false;
+        }
+
+        public static bool Prefix_Farmer_AddItemToInventory(Farmer __instance, Item? item, ref Item? __result)
+        {
+            if (__instance == null || item == null)
+                return true;
+
+            if (!purchaseCapture.TryInterceptInventoryAdd(
+                    item.QualifiedItemId,
+                    item.DisplayName,
+                    item.Stack,
+                    item.Quality,
+                    item.IsRecipe,
+                    __instance.IsLocalPlayer,
+                    itemToken: item))
+            {
+                return true;
+            }
+
+            __result = null;
+            return false;
+        }
+
+        public static bool Prefix_Farmer_FakeAddItemToInventoryBool(Farmer __instance, ref bool __result)
+        {
+            if (!purchaseCapture.IsCapturing || __instance == null || !__instance.IsLocalPlayer)
+                return true;
+
+            __result = true;
+            return false;
         }
 
         public static void Postfix_ShopMenu_TryToPurchaseItem(ShopMenu __instance, ISalable item)
         {
-            if (activeShopOrderId == null || !string.Equals(__instance.ShopId, activeShopOrderId, StringComparison.Ordinal))
+            if (!purchaseCapture.IsCapturing)
                 return;
 
-            // Si el jugador compró una receta o una acción inmediata sin heldItem físico, no encolar paquete
-            if (item != null && item.IsRecipe)
-                return;
+            Item? heldPurchasedItem = __instance.heldItem as Item;
+            IReadOnlyList<MailOrderItemLine> lines = purchaseCapture.CompletePurchase(
+                Game1.player.Money,
+                heldPurchasedItem?.QualifiedItemId,
+                heldPurchasedItem?.DisplayName,
+                heldPurchasedItem?.Stack ?? 0,
+                heldPurchasedItem?.Quality ?? 0,
+                isRecipe: item != null && item.IsRecipe,
+                heldItemToken: heldPurchasedItem);
 
-            if (__instance.heldItem is Item purchasedItem)
-            {
-                int paid = Math.Max(0, prePurchaseMoney - Game1.player.Money);
-                activeShopBuffer.Add(new MailOrderItemLine
-                {
-                    QualifiedItemId = purchasedItem.QualifiedItemId,
-                    DisplayName = purchasedItem.DisplayName,
-                    Stack = purchasedItem.Stack,
-                    Quality = purchasedItem.Quality,
-                    PricePaid = paid
-                });
-
+            if (heldPurchasedItem != null)
                 __instance.heldItem = null;
+
+            foreach (MailOrderItemLine line in lines)
+            {
+                activeShopBuffer.Add(line);
                 Game1.addHUDMessage(new HUDMessage(
-                    I18n.Get("mailbox.orders.item_queued", new { item = purchasedItem.DisplayName, count = purchasedItem.Stack }),
+                    I18n.Get("mailbox.orders.item_queued", new { item = line.DisplayName, count = line.Stack }),
                     HUDMessage.newQuest_type));
             }
+        }
+
+        public static void Finalizer_ShopMenu_TryToPurchaseItem()
+        {
+            if (purchaseCapture.IsCapturing)
+                purchaseCapture.AbortPurchase();
         }
 
         private static void FlushActiveShopBuffer()
