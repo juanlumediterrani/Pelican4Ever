@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using Pelican4Ever.Core.Economy;
+using StardewValley;
 using StardewValley.Menus;
 
 namespace Pelican4Ever.Framework
@@ -36,6 +38,28 @@ namespace Pelican4Ever.Framework
             if (ShippingCanReceiveInputMethod == null)
                 return true;
             return ShippingCanReceiveInputMethod.Invoke(menu, null) is bool value ? value : true;
+        }
+
+        /// <summary>
+        /// Lee <c>ShopMenu.inventoryVisible</c> en Android. Cuando el jugador está en la pestaña de compra
+        /// (<c>false</c>), la rejilla de inventario está oculta y no debe interceptar pulsaciones. En PC el
+        /// campo no existe y devuelve <c>true</c>.
+        /// </summary>
+        public static bool IsShopInventoryVisible(ShopMenu? menu) =>
+            ReadMember((object?)menu, "inventoryVisible", fallback: true);
+
+        /// <summary>
+        /// Resuelve <c>ShopMenu.tryToPurchaseItem</c> admitiendo tanto la firma de PC (5 parámetros) como la de
+        /// Android (6 parámetros con <c>indexInForSaleList</c>).
+        /// </summary>
+        public static MethodInfo? ResolveShopTryToPurchaseMethod()
+        {
+            return AccessTools.Method(typeof(ShopMenu), "tryToPurchaseItem",
+                       new[] { typeof(ISalable), typeof(ISalable), typeof(int), typeof(int), typeof(int) })
+                ?? AccessTools.Method(typeof(ShopMenu), "tryToPurchaseItem",
+                       new[] { typeof(ISalable), typeof(ISalable), typeof(int), typeof(int), typeof(int), typeof(int) })
+                ?? AccessTools.GetDeclaredMethods(typeof(ShopMenu))
+                       .FirstOrDefault(m => string.Equals(m.Name, "tryToPurchaseItem", StringComparison.Ordinal));
         }
 
         public static ClickableComponent? GetCarpenterDemolishButton(CarpenterMenu? menu) =>

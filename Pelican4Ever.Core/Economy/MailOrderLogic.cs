@@ -154,6 +154,114 @@ namespace Pelican4Ever.Core.Economy
         }
     }
 
+    /// <summary>
+    /// Máquina de estado para capturar compras realizadas dentro de un <c>ShopMenu</c> abierto desde el buzón.
+    /// En PC el objeto comprado permanece en <c>ShopMenu.heldItem</c> al retornar <c>tryToPurchaseItem</c>;
+    /// en Android el cliente inserta el objeto directamente en el inventario del granjero y limpia <c>heldItem</c>
+    /// antes de retornar, por lo que debe interceptarse en la inserción al inventario dentro de la compra activa.
+    /// </summary>
+    public sealed class MailOrderPurchaseCaptureState
+    {
+        private readonly List<(MailOrderItemLine Line, object? Token)> captured = new();
+
+        public bool IsCapturing { get; private set; }
+        public int PrePurchaseMoney { get; private set; }
+
+        public void BeginPurchase(int currentMoney)
+        {
+            IsCapturing = true;
+            PrePurchaseMoney = currentMoney;
+            captured.Clear();
+        }
+
+        public bool TryInterceptInventoryAdd(
+            string? qualifiedItemId,
+            string? displayName,
+            int stack,
+            int quality,
+            bool isRecipe,
+            bool isLocalPlayer,
+            object? itemToken = null)
+        {
+            if (!IsCapturing || !isLocalPlayer || isRecipe)
+                return false;
+
+            if (string.IsNullOrWhiteSpace(qualifiedItemId) || stack <= 0)
+                return false;
+
+            if (itemToken != null && captured.Any(entry => ReferenceEquals(entry.Token, itemToken)))
+                return true;
+
+            captured.Add((new MailOrderItemLine
+            {
+                QualifiedItemId = qualifiedItemId,
+                DisplayName = string.IsNullOrEmpty(displayName) ? qualifiedItemId : displayName,
+                Stack = stack,
+                Quality = quality
+            }, itemToken));
+
+            return true;
+        }
+
+        public IReadOnlyList<MailOrderItemLine> CompletePurchase(
+            int postPurchaseMoney,
+            string? heldQualifiedItemId,
+            string? heldDisplayName,
+            int heldStack,
+            int heldQuality,
+            bool isRecipe,
+            object? heldItemToken = null)
+        {
+            bool wasCapturing = IsCapturing;
+            int preMoney = PrePurchaseMoney;
+            var entries = captured.ToList();
+
+            IsCapturing = false;
+            PrePurchaseMoney = 0;
+            captured.Clear();
+
+            if (!wasCapturing || isRecipe)
+                return Array.Empty<MailOrderItemLine>();
+
+            if (!string.IsNullOrWhiteSpace(heldQualifiedItemId) && heldStack > 0)
+            {
+                bool alreadyCaptured = heldItemToken != null
+                    && entries.Any(entry => ReferenceEquals(entry.Token, heldItemToken));
+                if (!alreadyCaptured)
+                {
+                    entries.Add((new MailOrderItemLine
+                    {
+                        QualifiedItemId = heldQualifiedItemId,
+                        DisplayName = string.IsNullOrEmpty(heldDisplayName) ? heldQualifiedItemId : heldDisplayName,
+                        Stack = heldStack,
+                        Quality = heldQuality
+                    }, heldItemToken));
+                }
+            }
+
+            if (entries.Count == 0)
+                return Array.Empty<MailOrderItemLine>();
+
+            int paid = Math.Max(0, preMoney - postPurchaseMoney);
+            var result = new List<MailOrderItemLine>(entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                MailOrderItemLine line = entries[i].Line;
+                line.PricePaid = i == 0 ? paid : 0;
+                result.Add(line);
+            }
+
+            return result;
+        }
+
+        public void AbortPurchase()
+        {
+            IsCapturing = false;
+            PrePurchaseMoney = 0;
+            captured.Clear();
+        }
+    }
+
     public static class MailOrderScheduleLogic
     {
         public const int DefaultDeliveryTimeOfDay = 1200;

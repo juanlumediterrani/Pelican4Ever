@@ -334,5 +334,81 @@ namespace Pelican4Ever.Tests
             Assert.False(GeodeMailSessionLogic.ShouldEndGeodeMailSession(sessionActive: true, isSameActiveMenuInstance: true));
             Assert.True(GeodeMailSessionLogic.ShouldEndGeodeMailSession(sessionActive: true, isSameActiveMenuInstance: false));
         }
+
+        [Fact]
+        public void MailOrderPurchaseCaptureState_HandlesPcHeldItemAndAndroidDirectInventoryAdd()
+        {
+            var capture = new MailOrderPurchaseCaptureState();
+            object token = new();
+
+            // Fuera de una compra de buzón activa nunca intercepta inserciones normales al inventario
+            Assert.False(capture.TryInterceptInventoryAdd("(O)472", "Parsnip Seeds", 5, 0, isRecipe: false, isLocalPlayer: true, token));
+
+            // 1. Flujo PC: el objeto queda en heldItem al retornar tryToPurchaseItem
+            capture.BeginPurchase(currentMoney: 1000);
+            IReadOnlyList<MailOrderItemLine> pcLines = capture.CompletePurchase(
+                postPurchaseMoney: 900,
+                heldQualifiedItemId: "(O)472",
+                heldDisplayName: "Parsnip Seeds",
+                heldStack: 5,
+                heldQuality: 0,
+                isRecipe: false,
+                heldItemToken: token);
+
+            Assert.False(capture.IsCapturing);
+            MailOrderItemLine pcLine = Assert.Single(pcLines);
+            Assert.Equal("(O)472", pcLine.QualifiedItemId);
+            Assert.Equal("Parsnip Seeds", pcLine.DisplayName);
+            Assert.Equal(5, pcLine.Stack);
+            Assert.Equal(100, pcLine.PricePaid);
+
+            // 2. Flujo Android: tryToPurchaseItem añade al inventario y deja heldItem = null antes de retornar
+            var androidItem = new object();
+            capture.BeginPurchase(currentMoney: 900);
+            Assert.False(capture.TryInterceptInventoryAdd("(O)472", "Parsnip Seeds", 5, 0, isRecipe: false, isLocalPlayer: false, androidItem));
+            Assert.False(capture.TryInterceptInventoryAdd("(O)472", "Parsnip Seeds", 5, 0, isRecipe: true, isLocalPlayer: true, androidItem));
+            Assert.True(capture.TryInterceptInventoryAdd("(O)472", "Parsnip Seeds", 10, 0, isRecipe: false, isLocalPlayer: true, androidItem));
+            // Repetición del mismo token (p. ej. addItemToInventoryBool + addItemToInventory) no duplica línea
+            Assert.True(capture.TryInterceptInventoryAdd("(O)472", "Parsnip Seeds", 10, 0, isRecipe: false, isLocalPlayer: true, androidItem));
+
+            IReadOnlyList<MailOrderItemLine> androidLines = capture.CompletePurchase(
+                postPurchaseMoney: 700,
+                heldQualifiedItemId: null,
+                heldDisplayName: null,
+                heldStack: 0,
+                heldQuality: 0,
+                isRecipe: false,
+                heldItemToken: null);
+
+            Assert.False(capture.IsCapturing);
+            MailOrderItemLine androidLine = Assert.Single(androidLines);
+            Assert.Equal("(O)472", androidLine.QualifiedItemId);
+            Assert.Equal(10, androidLine.Stack);
+            Assert.Equal(200, androidLine.PricePaid);
+
+            // 3. Deduplicación si tanto la intercepción de inventario como heldItem conservan la misma referencia
+            var sharedToken = new object();
+            capture.BeginPurchase(currentMoney: 700);
+            Assert.True(capture.TryInterceptInventoryAdd("(O)388", "Wood", 25, 0, isRecipe: false, isLocalPlayer: true, sharedToken));
+            IReadOnlyList<MailOrderItemLine> dedupedLines = capture.CompletePurchase(
+                postPurchaseMoney: 450,
+                heldQualifiedItemId: "(O)388",
+                heldDisplayName: "Wood",
+                heldStack: 25,
+                heldQuality: 0,
+                isRecipe: false,
+                heldItemToken: sharedToken);
+            Assert.Single(dedupedLines);
+
+            // 4. Compra fallida o receta no encola paquete; AbortPurchase limpia tras excepción
+            capture.BeginPurchase(currentMoney: 450);
+            Assert.Empty(capture.CompletePurchase(450, null, null, 0, 0, isRecipe: false, null));
+
+            capture.BeginPurchase(currentMoney: 450);
+            Assert.True(capture.TryInterceptInventoryAdd("(O)390", "Stone", 5, 0, isRecipe: false, isLocalPlayer: true, new object()));
+            capture.AbortPurchase();
+            Assert.False(capture.IsCapturing);
+            Assert.Empty(capture.CompletePurchase(400, null, null, 0, 0, isRecipe: false, null));
+        }
     }
 }
