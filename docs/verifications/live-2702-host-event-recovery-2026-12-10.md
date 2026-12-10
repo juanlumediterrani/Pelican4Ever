@@ -36,6 +36,6 @@
 ## 4. Incidencias y pendientes
 
 - **Incidencia de preparación:** el paquete de build copió el mod compilado en la carpeta real `Mods/Pelican4Ever` pese a indicar otra ruta. Se restauraron `Pelican4Ever.dll`, `Pelican4Ever.Core.dll` y su `.pdb` desde las copias `pre-0.6.0-20261210T0548`, con SHA-256 coincidente. La partida real no se tocó.
-- **Pendiente:** prueba de admisión con un cliente real conectado (entrar, reconectar tras la recuperación y medir la cola). No se automatizó el menú multijugador en esta sesión.
+- **Admisión con cliente real (2026-12-10, posterior al informe inicial):** verificada con un cliente SMAPI conectado por el puente de Voyager al host de laboratorio. El rollover se ejecutó con 1 peer conectado: el host guardó y respaldó, pidió el cierre ordenado del peer, avanzó el día, confirmó el aviso del terremoto por la vía nativa y recuperó la capacidad `Rollover`. Tras la recuperación, el cliente volvió a entrar (`worldReady: true`, perfil `multiplayer_client`) y el host publicó 2 jugadores en línea. La copia del día nuevo quedó en `P4E2702Lab_449617596_20261210_223355_538` (`Kind: Daily`, `TotalGameDays: 30`, `GameDate: summer 3, Year 1`). La automatización del menú vive en `tools/lab_join_pelican.py` del proyecto Voyager (PR #24).
 - **Pendiente:** variante de ataque animal con una partida que tenga un gallinero con más animales que huecos.
 - **Pendiente:** resto de eventos del catálogo (Centro Cívico, Clint, Marnie, Demetrius, Willy, tablón de encargos, Abuelo) y sus dueños de control.
