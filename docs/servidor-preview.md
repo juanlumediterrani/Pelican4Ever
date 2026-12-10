@@ -131,10 +131,10 @@ inicial. El log del servidor dice el motivo exacto (`player.rejected`):
 - `no usa SMAPI.` → estás arrancando el juego sin SMAPI.
 - `versión incompatible (…)` → tu versión del mod no coincide (se compara por *major.minor*).
 
-### «Pairing required. Your fingerprint is: …»
+### «`<huella>`: Pairing Code, write this in the #pelican-gate channel…»
 
-Tu dispositivo todavía no está en la lista blanca. Copia la huella de 12 caracteres que ves en
-pantalla y pégala en `#pelican-gate` en Discord dentro de los 15 minutos siguientes. Si el cupo inicial
+Tu dispositivo todavía no está en la lista blanca. Copia la huella de 12 caracteres que aparece al
+principio del mensaje y pégala en `#pelican-gate` en Discord dentro de los 15 minutos siguientes. Si el cupo inicial
 (`2/2` en observación de 15 min) está lleno, en cuanto un jugador pase a la fase de vigilancia de 2 horas
 quedará hueco libre.
 

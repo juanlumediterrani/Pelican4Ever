@@ -1368,7 +1368,8 @@ namespace Pelican4Ever.Modules
                     context.Monitor.Log($"[ClientSecurity] Dispositivo ECDSA sin emparejar observado: huella {fpShort}... desde IP {remoteIp}.", LogLevel.Info);
                     alreadyHandled = true;
                     RecordConnectionAttempt(remoteIp, fingerprint, $"Observado para #pelican-gate ({fpShort})", logWarn: false);
-                    DisconnectConnectionById(connectionId, $"Pairing required. Your fingerprint is: {fpShort} — Paste it in Discord (#pelican-gate) to verify your device.");
+                    // La huella va primero: en Android el diálogo puede salir desplazado y cortar el final del texto.
+                    DisconnectConnectionById(connectionId, $"{fpShort}: Pairing Code, write this in the #pelican-gate channel on Discord to verify your device.");
                     return false;
                 }
 
