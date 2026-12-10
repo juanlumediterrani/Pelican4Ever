@@ -1,0 +1,41 @@
+# LIVE-2702 · Recuperación del host ante eventos nocturnos (2026-12-10)
+
+- **Backlog:** [`LIVE-2702`](../live-agent-tests-backlog.md#live-2702), `TASK-2702`, `TASK-2703`, `TASK-2705` a `TASK-2708`.
+- **ADR:** [ADR-0017](../adr/0017-host-event-disposition-modes.md).
+- **Entorno:** laboratorio aislado `/tmp/p4e-2702-lab`; Stardew Valley `1.6.15`, SMAPI `4.5.2`, Pelican 4Ever `0.6.0`; `Xvfb :98`; mods del laboratorio: solo `Pelican4Ever`, `ConsoleCommands` y `SaveBackup`.
+- **Partida:** copia de una partida dummy (`DummieC01_449617596`) renombrada a `P4E2702Lab_449617596`. La partida real del usuario no se abrió ni se modificó.
+
+## 1. Método
+
+1. La copia se ajustó a verano 2, año 1, con `daysPlayed = 30`, para que el rollover nativo disparase el terremoto (`DaysPlayed == 31` en `Utility.pickFarmEvent`).
+2. El host se arrancó con `AutoHostSaveName`, sin entrada humana y con la API de administración local.
+3. El rollover se forzó con `POST /api/rollover`.
+4. Para el resto de variantes se añadió el comando de laboratorio `p4e_force_farm_event <0..5>`, que fija `Game1.farmEventOverride` antes del rollover. Así cada variante se repite sin depender del azar (aceptación de `TASK-2708`).
+5. La partida base se restauró desde la copia verificada del rollover anterior antes de cada variante.
+
+## 2. Resultados
+
+| Modo / variante | Acción del guardia | Día | Efecto persistente comprobado |
+| --- | --- | --- | --- |
+| `headless`, terremoto (4) | Hoja: `vanilla.night.earthquake` → `ConfirmNativeNotice`; `AdvanceDialogue`; 1 intento | Verano 2 → 3, una vez | `daysPlayed = 31` en la partida guardada: `railroadAreaBlocked` se desbloquea en la siguiente carga |
+| `agent`, terremoto (4) | Guardia acotado: `AdvanceDialogue`; 1 intento | Verano 2 → 3, una vez | Igual que el anterior |
+| `human`, terremoto (4) | Ninguna. `DialogueBox` abierto, `HostMode: Human`, `WaitKind: InputWait`; el rollover no completó | Sin cambio | Prueba negativa; se detuvo el proceso |
+| `headless`, meteorito (1) | Hoja: `vanilla.night.meteorite` → `ConfirmNativeNotice`; 1 intento | Una vez | Nuevo `ResourceClump` `622` en (20,11) frente a la base |
+| `headless`, cápsula (0) | Hoja: `vanilla.night.capsule` → `ConfirmNativeNotice`; 1 intento | Una vez | Objeto `(BC)96` en (9,14) |
+| `headless`, vendaval (5) | Hoja: `vanilla.night.windstorm` → `ConfirmNativeNotice`; 1 intento tras la espera nativa de 14 s | Una vez | `raccoonTreeFallen` en la partida |
+| `headless`, búho (3) | Sin mensaje: ninguna acción; recuperación con 0 intentos | Una vez | Estatua `(BC)95` en (9,14) |
+| `headless`, ataque animal (2) | No aplicable: `setUp()` descartó el evento (sin gallinero con exceso de animales) | Una vez | Requiere partida preparada |
+
+## 3. Evidencia del cierre del día
+
+- `rollover.completed` del día cerrado 29 → nuevo día 30, con `backupFileName = P4E2702Lab_449617596_20261210_203047_189`.
+- `p4e-backup.json` de esa copia: `FormatVersion: 1`, `Kind: Daily`, `TotalGameDays: 30`, `GameDate: summer 3, Year 1`, `ModVersion: 0.6.0`, `GameVersion: 1.6.15` y SHA-256 por archivo.
+- Sucesos registrados: `host.event.sheet.unmatched` (fase previa al aviso), `host.event.diagnosed`, `host.event.disposition.applied`, `host.event.resolved` y `host.event.recovered`.
+- El aviso se confirmó con una sola acción nativa por estado de espera; no hubo reintentos.
+
+## 4. Incidencias y pendientes
+
+- **Incidencia de preparación:** el paquete de build copió el mod compilado en la carpeta real `Mods/Pelican4Ever` pese a indicar otra ruta. Se restauraron `Pelican4Ever.dll`, `Pelican4Ever.Core.dll` y su `.pdb` desde las copias `pre-0.6.0-20261210T0548`, con SHA-256 coincidente. La partida real no se tocó.
+- **Pendiente:** prueba de admisión con un cliente real conectado (entrar, reconectar tras la recuperación y medir la cola). No se automatizó el menú multijugador en esta sesión.
+- **Pendiente:** variante de ataque animal con una partida que tenga un gallinero con más animales que huecos.
+- **Pendiente:** resto de eventos del catálogo (Centro Cívico, Clint, Marnie, Demetrius, Willy, tablón de encargos, Abuelo) y sus dueños de control.

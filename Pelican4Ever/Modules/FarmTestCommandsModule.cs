@@ -12,6 +12,7 @@ using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
 using StardewValley.Buildings;
+using StardewValley.Events;
 using StardewValley.Locations;
 using StardewValley.Menus;
 using StardewValley.Monsters;
@@ -53,6 +54,7 @@ namespace Pelican4Ever.Modules
             ("p4e_weather", "Fija el clima del valle: p4e_weather <sun|rain|storm> [today|tomorrow]", (m, a) => m.OnWeather(a)),
             ("p4e_skill", "Fija un nivel de habilidad: p4e_skill <jugador> <farming|fishing|foraging|mining|combat|luck> <0-10>", (m, a) => m.OnSkill(a)),
             ("p4e_farm_populate", "Puebla N residencias (16|32|64) con dueño, gallinero, cultivos y 2 anexos cada una para laboratorio.", (m, a) => m.OnPopulate(a)),
+            ("p4e_force_farm_event", "Fuerza el evento de granja del próximo rollover: p4e_force_farm_event <0..5>. 0 cápsula, 1 meteorito, 2 ataque animal, 3 búho, 4 terremoto, 5 vendaval.", (m, a) => m.OnForceFarmEvent(a)),
         };
 
         public void Register(ModContext ctx)
@@ -160,6 +162,18 @@ namespace Pelican4Ever.Modules
                 Say($"[FarmTest] Error en {name}: {ex.Message}", LogLevel.Error);
                 context.Monitor.Log(ex.ToString(), LogLevel.Trace);
             }
+        }
+
+        private void OnForceFarmEvent(string[] args)
+        {
+            if (args.Length == 0 || !int.TryParse(args[0], out int behavior) || behavior is < 0 or > 5)
+            {
+                Say("Uso: p4e_force_farm_event <0..5> (0 cápsula, 1 meteorito, 2 ataque animal, 3 búho, 4 terremoto, 5 vendaval).", LogLevel.Warn);
+                return;
+            }
+
+            Game1.farmEventOverride = new SoundInTheNightEvent(behavior);
+            Done("p4e_force_farm_event", $"Próximo rollover: SoundInTheNightEvent({behavior}) forzado por farmEventOverride.");
         }
 
         private void Say(string message, LogLevel level)
