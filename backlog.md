@@ -3002,7 +3002,7 @@ El terremoto tiene una incidencia confirmada en Pelican4Ever. Para los demás ca
 
 - [ ] **TASK-3017 · Android: cierre al procesar geodas por correo**
   * **Prioridad:** Media. **Estado:** pendiente de investigación. Seguimiento empresarial: `TASK-2026-00093` (PROJ-0005).
-  * **Incidencia comunicada:** en Android el juego se cierra al procesar geodas mediante el servicio por correo de Clint. Las versiones, los pasos exactos y la traza aún no se han facilitado; no se atribuye una causa sin evidencia. Funcionalidad relacionada: `TASK-2207`.
+  * **Incidencia comunicada:** en Android el juego se cierra al procesar geodas mediante el servicio por correo de Clint. Registro facilitado: Pelican 4Ever 0.6.0, SMAPI 4.3.2.1, Stardew Valley 1.6.15.3 en Android. El log termina después de cargar la partida y no recoge el procesamiento de geodas ni la traza del cierre; los pasos exactos y la causa siguen sin acreditarse. Funcionalidad relacionada: `TASK-2207`.
   * **Criterios de aceptación:**
     1. Recoger versiones y registro SMAPI, reproducir y documentar las condiciones del fallo sin incluir datos sensibles.
     2. Identificar y corregir la causa, con una prueba de regresión automatizada cuando sea viable.
