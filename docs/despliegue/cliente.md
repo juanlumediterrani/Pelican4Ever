@@ -80,13 +80,13 @@ debe ser legible por otros usuarios).
 La primera vez, el servidor comprueba tu **huella digital** (SHA-256 de tu clave pública). Como no
 estás autorizado todavía, te desconecta limpiamente y te muestra algo como:
 
-> `Pairing required. Your fingerprint is: a1b2c3d4e5f6 — Paste it in Discord (#pelican-gate) to verify your device.`
+> `a1b2c3d4e5f6: Pairing Code, write this in the #pelican-gate channel on Discord to verify your device.`
 
 Alternativas según el resultado:
 
 | Mensaje | Qué significa | Qué hacer |
 | --- | --- | --- |
-| `Pairing required. Your fingerprint is: …` | Tu dispositivo completó el saludo ECDSA y espera verificación | Pega esos 12 caracteres en `#pelican-gate` en Discord (tu `@usuario` de Discord quedará vinculado como alias) |
+| `<huella>: Pairing Code, write this in the #pelican-gate channel…` | Tu dispositivo completó el saludo ECDSA y espera verificación | Pega los 12 caracteres del principio del mensaje en `#pelican-gate` en Discord (tu `@usuario` de Discord quedará vinculado como alias) |
 | `Access permanently denied (blacklisted).` | El dispositivo o cuenta están en lista negra | Solo el propietario del servidor puede retirarla |
 
 **La huella no depende de tu IP**: si te cambian la IP o reinicias el router, sigues entrando con

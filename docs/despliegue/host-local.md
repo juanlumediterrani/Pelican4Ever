@@ -203,7 +203,7 @@ Unidades systemd ya disponibles para un host local desatendido:
 | --- | --- | --- |
 | El juego arranca pero el mod no aparece | `config.json` inválido | El log de SMAPI lista todos los errores de configuración |
 | El vecino es expulsado al entrar | Versión del mod o del modpack distinta | El log del servidor dice el motivo exacto; el `player.rejected` del API lo recoge |
-| «Pairing required. Your fingerprint is: …» | El dispositivo aún no está autorizado | El vecino debe pegar su huella en `#pelican-gate` o el dueño aprobarla con `p4e_pair_approve <huella> [alias]` |
+| «`<huella>`: Pairing Code, write this in the #pelican-gate channel…» | El dispositivo aún no está autorizado | El vecino debe pegar su huella en `#pelican-gate` o el dueño aprobarla con `p4e_pair_approve <huella> [alias]` |
 | La partida no carga al reabrir el juego | `AutoHostSaveName` no coincide | Revisa el log (`SaveMissing`) y el nombre exacto de la carpeta en `Saves/` |
 | `Address already in use` | Otra instancia de Stardew o el puerto 24642 ocupado | `ss -lunp \| grep 24642` y `pgrep -af Stardew` |
 | El vecino ve la partida pero no los animales de NITV | Falta `Pelican4Ever.NITVCompat` en su cliente | Versión exacta del modpack en el cliente, obligatorio |
