@@ -12,6 +12,9 @@ namespace Pelican4Ever.Modules
     {
         private Framework.ModContext context = null!;
 
+        /// <summary>El estado de la partida en curso ya se leyó durante la carga (etapa <c>SaveParsed</c>).</summary>
+        private static bool stateLoadedForCurrentSave;
+
         public static PreSaveHookRegistry PreSaveHooks { get; } = new();
 
         public string Name => "Persistence";
@@ -21,14 +24,45 @@ namespace Pelican4Ever.Modules
         public void Register(Framework.ModContext context)
         {
             this.context = context;
+            context.Helper.Events.Specialized.LoadStageChanged += OnLoadStageChanged;
             context.Helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
             context.Helper.Events.GameLoop.Saving += OnSaving;
             context.Helper.Events.GameLoop.Saved += OnSaved;
             context.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
             {
                 context.WorldState = new ServerWorldState();
+                stateLoadedForCurrentSave = false;
                 Framework.PlayerStateFileWriter.ClearLoadId();
             };
+        }
+
+        /// <summary>
+        /// El juego crea las ubicaciones de <c>Data/Locations</c> (<c>CreateOnLoad</c>) antes de <c>SaveLoaded</c>.
+        /// Leer el estado en cuanto se analiza el guardado permite que cada residencia y anexo nazca ya con el
+        /// mapa de su tipo, y que los objetos guardados caigan sobre ese mapa.
+        /// </summary>
+        private void OnLoadStageChanged(object? sender, LoadStageChangedEventArgs e)
+        {
+            if (e.NewStage == StardewModdingAPI.Enums.LoadStage.SaveParsed)
+                LoadWorldStateFromSave(context);
+        }
+
+        /// <summary>
+        /// Carga y migra <see cref="ServerWorldState"/> del guardado que se está cargando. Solo una vez por carga:
+        /// las llamadas siguientes (por ejemplo, desde <c>SaveLoaded</c>) no lo reemplazan.
+        /// </summary>
+        public static void LoadWorldStateFromSave(Framework.ModContext ctx)
+        {
+            if (stateLoadedForCurrentSave || Game1.IsClient || (SaveGame.loaded == null && !Context.IsWorldReady))
+                return;
+
+            ServerWorldState state = ctx.Helper.Data.ReadSaveData<ServerWorldState>(ServerWorldState.SaveDataKey) ?? new ServerWorldState();
+            if (state.Migrate())
+                ctx.Monitor.Log($"ServerWorldState migrado al esquema v{state.SchemaVersion}.", LogLevel.Info);
+
+            ctx.WorldState = state;
+            stateLoadedForCurrentSave = true;
+            ctx.Monitor.Log($"ServerWorldState cargado: {state.Players.Count} jugadores, {state.Doors.Count} puertas asignadas, {state.RescheduledFestivals.Count} festivales reprogramados.", LogLevel.Info);
         }
 
         private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
@@ -36,12 +70,7 @@ namespace Pelican4Ever.Modules
             if (!Context.IsMainPlayer)
                 return;
 
-            ServerWorldState state = context.Helper.Data.ReadSaveData<ServerWorldState>(ServerWorldState.SaveDataKey) ?? new ServerWorldState();
-            if (state.Migrate())
-                context.Monitor.Log($"ServerWorldState migrado al esquema v{state.SchemaVersion}.", LogLevel.Info);
-
-            context.WorldState = state;
-            context.Monitor.Log($"ServerWorldState cargado: {state.Players.Count} jugadores, {state.Doors.Count} puertas asignadas, {state.RescheduledFestivals.Count} festivales reprogramados.", LogLevel.Info);
+            LoadWorldStateFromSave(context);
 
             Framework.PlayerStateFileWriter.ResetLoadId();
             Framework.PlayerStateFileWriter.TryWriteSnapshot(context, "SaveLoaded");

@@ -62,6 +62,7 @@ Partida del servidor de tipo **Estándar** y al menos un farmhand conectado (en 
    ```
    Hay nodos de oro e iridio. Con `p4e_skill Juan mining 0`, solo piedra, cobre y geodas.
 7. **Tormenta**: `p4e_give_item (BC)9 3 Juan`, colocar los pararrayos en la residencia y `p4e_lightning 03 3`. Los pararrayos tienen pila (`p4e_farm_inspect 03`). `p4e_lightning host` sigue funcionando en la granja principal. Con `p4e_weather storm`, a lo largo del día caen rayos en residencias y granja principal.
+8. **Reinicio del servidor con objetos en el agua**: con `03` fundada como `Fishing`, colocar trampas para cangrejos en el agua de la residencia, `p4e_checkpoint_now` y reiniciar el proceso del host. Tras la carga, las trampas siguen en su sitio, `p4e_farm_inspect 03` muestra `Maps\Farm_Fishing` y en el log no aparece `se cargó con un mapa distinto`: la residencia nace ya con el mapa de su tipo (`Data/Locations` se reconstruye en `SaveParsed`).
 
 Al terminar, restaurar el checkpoint o la copia previa si la partida se va a seguir usando.
 

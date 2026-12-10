@@ -91,6 +91,7 @@ namespace Pelican4Ever.Modules
             ctx.Helper.Events.Display.RenderedWorld += OnRenderedWorld;
             ctx.Helper.Events.Player.Warped += OnPlayerWarped;
             ctx.Helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
+            ctx.Helper.Events.Specialized.LoadStageChanged += OnLoadStageChanged;
             ctx.Helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
             ctx.Helper.Events.GameLoop.DayStarted += OnDayStarted;
             ctx.Helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
@@ -1704,6 +1705,40 @@ namespace Pelican4Ever.Modules
                 farm.objects.Remove(tile);
         }
 
+        /// <summary>
+        /// Con el guardado ya analizado y antes de que el juego cree las ubicaciones de <c>Data/Locations</c>
+        /// (<c>CreateOnLoad</c>): lee el estado y reconstruye el asset para que cada residencia y anexo nazca con el
+        /// mapa de su tipo. Sin esto nacían todas con <c>Maps/Farm</c> y había que corregirlas tras cargar sus objetos.
+        /// </summary>
+        private void OnLoadStageChanged(object? sender, LoadStageChangedEventArgs e)
+        {
+            if (e.NewStage != StardewModdingAPI.Enums.LoadStage.SaveParsed || context == null || Game1.IsClient || SaveGame.loaded == null)
+                return;
+
+            PersistenceModule.LoadWorldStateFromSave(context);
+            ApplyEffectiveFarmSlotCount();
+            RefreshSlotLocationData();
+        }
+
+        /// <summary>ADR-0010 (punto 7): no arrancar con menos residencias que la reclamada más alta.</summary>
+        private static void ApplyEffectiveFarmSlotCount()
+        {
+            if (context == null)
+                return;
+
+            var claimedSlots = context.WorldState.Doors.Values
+                .Where(d => d.OwnerId != 0)
+                .Select(d => d.FarmSlotId);
+            int effectiveSlotCount = HostPlazaLayout.GetEffectiveFarmSlotCount(context.Config.FarmSlotCount, claimedSlots);
+            if (effectiveSlotCount > context.Config.FarmSlotCount)
+            {
+                context.Monitor.Log(
+                    $"[FarmSlotModule] FarmSlotCount={context.Config.FarmSlotCount} es menor que la residencia reclamada más alta; se arranca con {effectiveSlotCount} residencias efectivas para no perder datos.",
+                    LogLevel.Warn);
+                context.Config.FarmSlotCount = effectiveSlotCount;
+            }
+        }
+
         private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
         {
             RegisterChatCommands();
@@ -1776,19 +1811,9 @@ namespace Pelican4Ever.Modules
                 }
 
                 // ADR-0010 (punto 7): Desescalado seguro — no reducir por debajo de la residencia reclamada más alta
-                var claimedSlots = context.WorldState.Doors.Values
-                    .Where(d => d.OwnerId != 0)
-                    .Select(d => d.FarmSlotId);
-                int effectiveSlotCount = HostPlazaLayout.GetEffectiveFarmSlotCount(context.Config.FarmSlotCount, claimedSlots);
-                if (effectiveSlotCount > context.Config.FarmSlotCount)
-                {
-                    context.Monitor.Log(
-                        $"[FarmSlotModule] FarmSlotCount={context.Config.FarmSlotCount} es menor que la residencia reclamada más alta; se arranca con {effectiveSlotCount} residencias efectivas para no perder datos.",
-                        LogLevel.Warn);
-                    context.Config.FarmSlotCount = effectiveSlotCount;
-                }
+                ApplyEffectiveFarmSlotCount();
 
-                // Data/Locations se construyó al lanzar el juego, sin el estado de la partida
+                // Normalmente ya se reconstruyó en SaveParsed; aquí recoge los reclamos trasladados o liberados arriba
                 RefreshSlotLocationData();
 
                 // Asegurar edificios limpios y Farmhouse operativa en cada granja instanciada.
@@ -1810,7 +1835,14 @@ namespace Pelican4Ever.Modules
                     {
                         if (assignment != null)
                         {
-                            ApplyFarmTemplate(farm, assignment.FarmType, regenerate: false);
+                            // El mapa ya viene bien desde SaveParsed. Si aun así hay que corregirlo, no se borra nada:
+                            // los objetos guardados (trampas de cangrejo incluidas) pertenecen a este mapa
+                            if (ApplyFarmTemplate(farm, assignment.FarmType, regenerate: false, pruneBlocked: false))
+                            {
+                                context.Monitor.Log(
+                                    $"[FarmSlotModule] {slotId} se cargó con un mapa distinto al de su tipo ({assignment.FarmType}); se corrigió sin retirar objetos.",
+                                    LogLevel.Warn);
+                            }
                             // Las propiedades de mapa no se guardan con la partida: reponerlas aunque el mapa no cambie
                             FarmTypeModule.ApplyMapProperties(farm, assignment.FarmType);
                         }
@@ -3158,13 +3190,15 @@ namespace Pelican4Ever.Modules
         }
 
         /// <summary>
-        /// Aplica al hueco el mapa de la plantilla elegida. Data/Locations se edita al lanzar el juego, antes de
-        /// cargar el estado, así que todos los huecos nacen con el mapa estándar y hay que corregirlo en el host
-        /// (los clientes recargan el mapa al cambiar <c>mapPath</c>). Con <paramref name="regenerate"/> (hueco recién
-        /// reclamado) recoloca los edificios de inicio y regenera la vegetación según el mapa nuevo.
+        /// Aplica al hueco el mapa de la plantilla elegida en el host (los clientes recargan el mapa al cambiar
+        /// <c>mapPath</c>). Al cargar la partida no debería hacer nada: <c>Data/Locations</c> se reconstruye en
+        /// <c>SaveParsed</c> y el hueco ya nace con su mapa. Con <paramref name="regenerate"/> (hueco recién reclamado)
+        /// recoloca los edificios de inicio y regenera la vegetación según el mapa nuevo. Sin él y con
+        /// <paramref name="pruneBlocked"/>, retira lo que el mapa nuevo deja en el agua o dentro de un muro; nunca se
+        /// usa al cargar, porque las trampas de cangrejo están en el agua a propósito.
         /// Devuelve true si cambió el mapa.
         /// </summary>
-        public static bool ApplyFarmTemplate(Farm farm, string? farmType, bool regenerate, long ownerId = 0, bool force = false)
+        public static bool ApplyFarmTemplate(Farm farm, string? farmType, bool regenerate, long ownerId = 0, bool force = false, bool pruneBlocked = true)
         {
             if (!Context.IsMainPlayer) return false;
 
@@ -3203,7 +3237,7 @@ namespace Pelican4Ever.Modules
                 FarmTypeModule.ApplyStarterGift(farm, template.Id);
                 FarmTypeModule.ApplyStarterHouseStyle(farm, template.Id);
             }
-            else
+            else if (pruneBlocked)
             {
                 // Hueco ya jugado con otro mapa (reclamos anteriores a este arreglo): se conserva lo que haya,
                 // salvo lo que el mapa nuevo deja en el agua o dentro de un muro
@@ -5548,9 +5582,12 @@ namespace Pelican4Ever.Modules
                 {
                     if (Game1.getLocationFromName(locName) == null)
                     {
+                        // mapPath no se guarda con la partida: el tipo sale del estado, ya leído en SaveParsed
+                        string? slotFarmType = context?.WorldState.Doors.Values
+                            .FirstOrDefault(d => string.Equals(d.FarmSlotId, locName, StringComparison.OrdinalIgnoreCase))?.FarmType;
                         string mapPath = !string.IsNullOrWhiteSpace(savedLoc!.mapPath.Value)
                             ? savedLoc.mapPath.Value
-                            : "Maps/Farm";
+                            : FarmTemplateCatalog.GetTemplate(slotFarmType).MapPath;
                         // Ubicación nueva con mapa cargado; el objeto deserializado (sin mapa) solo aporta el estado a transferir.
                         var farm = new Farm(mapPath, locName);
                         farm.isAlwaysActive.Value = true;
@@ -5595,9 +5632,12 @@ namespace Pelican4Ever.Modules
 
                 if (Game1.getLocationFromName(locName) == null)
                 {
+                    AnnexAssignment? savedAnnex = context?.WorldState.FindAnnexById(locName);
                     string mapPath = !string.IsNullOrWhiteSpace(savedLoc!.mapPath.Value)
                         ? savedLoc.mapPath.Value
-                        : "Maps/Pelican4Ever_Annex_Standard_North";
+                        : savedAnnex != null
+                            ? AnnexTemplateCatalog.GetTemplate(savedAnnex.TemplateId).GetMapAssetForSide(savedAnnex.Side)
+                            : "Maps/Pelican4Ever_Annex_Standard_North";
                     var annexFarm = new Farm(mapPath, locName);
                     Game1.locations.Add(annexFarm);
                     context?.Monitor.Log($"[FarmSlotModule] Pre-registrada ubicación de anexo {locName} ({mapPath}) para restaurar cultivos y máquinas.", LogLevel.Trace);
