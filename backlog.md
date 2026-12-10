@@ -2814,10 +2814,11 @@ El terremoto tiene una incidencia confirmada en Pelican4Ever. Para los demás ca
     5. `dotnet build` sin advertencias y `dotnet test` en verde (la refactorización de `FarmSlotModule` no altera el comportamiento).
   * **Resolución:** `FarmSlotModule.{ComposeHostFarmMap,ComposeBridgeMap,FilterValidDoors}` extraídos sin cambio de comportamiento; `tools/MapRenderer/TmxExporter.cs` lee los `.xnb` con un `ContentManager` sin dispositivo gráfico (mapas con el lector xTile, texturas `Color` decodificadas a PNG), escribe con el escritor TMX de SMAPI (`TMXTile`, booleanos normalizados) y valida por ida y vuelta. Perfil `64`: 41 TMX (`HostFarm`, `Town`, `Bridge_1..15`, 24 anexos) + 9 tilesets, `0` fallos; 18 mapas con casillas estáticas que Tiled muestra animadas, registradas en `manifest.json` (limitación §5.1). Protección de retoques y determinismo comprobados (re-export idéntico byte a byte). Solución `0` advertencias, `1870/1870` tests. Pendiente: abrir los TMX en Tiled (no instalado en el equipo de desarrollo).
 
-- [ ] **TASK-2802: Reincorporar al juego los retoques hechos en Tiled**
+- [x] **TASK-2802: Reincorporar al juego los retoques hechos en Tiled**
   * **Prioridad:** Baja (P3)
   * **Dependencias:** `TASK-2801`.
   * **Descripción:** Elegir entre carga directa del TMX retocado o parche diferencial sobre el mapa generado ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md) §6); si cambia la generación de mapas de [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md) / [ADR-0009](docs/adr/0009-annex-vanilla-composition.md), redactar un ADR `0014+`.
+  * **Resolución (2026-12-10):** ninguna de las dos. Los TMX no se cargan: cada retoque definitivo se traslada al generador como lista de casillas y se verifica re-exportando (§6). Primer caso: los 22 retoques de la Granja Host (`HostFarmRetouches`), con paridad exacta casilla a casilla con `Pelican4Ever_HostFarm.tmx`. No cambia la decisión de ADR-0005, así que no hace falta ADR nuevo.
 
 ---
 

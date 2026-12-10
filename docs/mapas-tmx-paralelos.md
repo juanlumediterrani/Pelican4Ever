@@ -2,7 +2,7 @@
 
 * **Estado:** Vigente (especificación viva) — exportador implementado (`TASK-2801`)
 * **Fecha:** 2026-12-03
-* **Tareas:** [`TASK-2801`](../backlog.md) (exportación) · [`TASK-2802`](../backlog.md) (reincorporación de retoques, pendiente)
+* **Tareas:** [`TASK-2801`](../backlog.md) (exportación) · [`TASK-2802`](../backlog.md) (reincorporación de retoques: se trasladan a código)
 * **Relación:** [ADR-0005](adr/0005-host-plaza-and-bridge-maps.md) (Plaza Central y puentes) · [ADR-0009](adr/0009-annex-vanilla-composition.md) (anexos 40×32)
 
 ## 1. Propósito
@@ -63,7 +63,7 @@ Abre cualquier `maps/tmx/*.tmx` en Tiled (≥ 1.10). Los tilesets están en la m
 * No renombres tilesets ni capas (`Back`, `Buildings`, `Paths`, `Front`, `AlwaysFront`, `Front2`…): el juego los busca por nombre.
 * Las propiedades de casilla se editan en el objeto `TileData` de la capa correspondiente; recuerda que en `Back` **cualquier** `Passable` hace la casilla intransitable ([ADR-0009](adr/0009-annex-vanilla-composition.md) §4).
 * No cambies el tamaño de los mapas: los warps, portales (`doors.json`), pasos de puente y áreas de despeje 3×4 dependen de coordenadas fijas ([ADR-0005](adr/0005-host-plaza-and-bridge-maps.md)).
-* Mientras `TASK-2802` no esté hecha, **un retoque en el TMX no llega al juego**: el mod sigue generando el mapa. Precedente: [`anexo-forestal-north.tmx`](../Pelican4Ever/assets/anexo-forestal-north.tmx) se retocó en Tiled y sus tiles se trasladaron a mano a `ForagingAnnexLayout`.
+* **Un retoque en el TMX no llega al juego por sí solo**: el mod sigue generando el mapa y no lee los TMX. Cuando el retoque es definitivo, se traslada a código como una lista de casillas en el generador y se re-exporta para comprobar que el TMX generado coincide casilla a casilla con el retocado (§6). Precedentes: [`anexo-forestal-north.tmx`](../Pelican4Ever/assets/anexo-forestal-north.tmx) (`ForagingAnnexLayout`) y la Granja Host (`HostFarmRetouches`).
 
 ### 5.1 Limitaciones conocidas del formato TMX
 
@@ -71,9 +71,15 @@ Abre cualquier `maps/tmx/*.tmx` en Tiled (≥ 1.10). Los tilesets están en la m
 * **Booleanos de TMXTile.** TMXTile escribe `True`/`False` pero solo lee `true`; el exportador normaliza los booleanos (`Buildable`…) al formato de Tiled antes de guardar.
 * **Versión de formato.** El escritor de SMAPI declara `version="1.4"`; Tiled ≥ 1.4 lo abre y lo actualiza al guardar sin pérdida.
 
-## 6. Reincorporación de Retoques (`TASK-2802`, pendiente)
+## 6. Reincorporación de Retoques (`TASK-2802`)
 
-Opciones a decidir en su propia tarea (y, si cambia la generación de mapas, en un ADR `0014+`):
+**Decisión (2026-12-10):** los TMX son una herramienta de ajuste fino, no una fuente del juego. Ni carga directa ni parche diferencial automático: cada retoque definitivo se traslada a mano al generador como datos de casillas en `Pelican4Ever.Core/World/`, aplicados al final de la composición del mapa. Así se conserva la parametrización por `FarmSlotCount` y la paridad `TMX-01`.
 
-1. **Carga directa:** el mod carga el TMX retocado (`LoadFromModFile<Map>`) en lugar de generarlo, perdiendo la parametrización por `FarmSlotCount` de ese mapa.
-2. **Parche diferencial:** se calcula la diferencia entre el TMX retocado y el TMX generado (`manifest.json` guarda el original) y el mod la aplica sobre el mapa generado en `AssetRequested`, preservando la parametrización.
+Procedimiento:
+
+1. Comparar el TMX retocado con la última exportación (casillas por capa y propiedades).
+2. Añadir las casillas al generador (p. ej. [`HostFarmRetouches`](../Pelican4Ever.Core/World/HostFarmRetouches.cs) para la Granja Host). Al sustituir el gráfico de una casilla se conservan sus propiedades, como hace Tiled.
+3. Re-exportar con `exporttmx` a una carpeta temporal y comprobar cero diferencias con el TMX retocado.
+4. Sustituir el TMX del repositorio por el exportado y actualizar su hash en `manifest.json`, para que vuelva a ser espejo del generador.
+
+Si el generador cambió después de la exportación sobre la que se retocó, revisar visualmente las casillas vecinas antes de decidir cuál prevalece. Con la Granja Host pasó con las sombras del camino norte (`ca4c175`): prevaleció el retoque.
