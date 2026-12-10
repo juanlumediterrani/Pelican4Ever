@@ -462,6 +462,31 @@ namespace Pelican4Ever.Modules
                     (bool blockingEvent, string? activeMenu) = HeadlessEventGuardModule.GetBlockingStateSnapshot();
                     dto.BlockingEventActive = blockingEvent;
                     dto.ActiveMenuName = activeMenu;
+                    var episode = HeadlessEventGuardModule.GetEpisodeSnapshot();
+                    if (episode != null)
+                    {
+                        var policy = HeadlessEventGuardModule.GetPolicySnapshot();
+                        dto.BlockingEpisode = new HostBlockingEpisodeDto
+                        {
+                            Active = episode.Active,
+                            HostMode = policy.HostMode,
+                            Source = episode.Source.ToString(),
+                            WaitKind = episode.WaitKind.ToString(),
+                            Capability = episode.Capability.ToString(),
+                            Status = episode.Status.ToString(),
+                            NightEvent = episode.NightEventKind.ToString(),
+                            Disposition = policy.Disposition,
+                            RuleId = policy.RuleId,
+                            SheetSource = policy.SheetSource,
+                            SheetError = policy.SheetError,
+                            TimeoutMs = policy.TimeoutMs,
+                            ProgressAgeMs = episode.ProgressAgeMs,
+                            Attempts = episode.Attempts,
+                            AttemptIssued = episode.AttemptIssued,
+                            Protected = episode.Protected,
+                            Escalated = episode.Escalated
+                        };
+                    }
                     WriteJson(res, dto);
                     break;
                 }

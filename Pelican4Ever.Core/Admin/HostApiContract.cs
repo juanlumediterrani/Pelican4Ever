@@ -480,6 +480,32 @@ namespace Pelican4Ever.Core.Admin
         public double UptimeSeconds { get; set; }
         public bool BlockingEventActive { get; set; }
         public string? ActiveMenuName { get; set; }
+        public HostBlockingEpisodeDto? BlockingEpisode { get; set; }
+    }
+
+    /// <summary>
+    /// Diagnóstico del episodio que bloquea al host (evento, menú, fase y capacidad afectada),
+    /// publicado por <c>HeadlessEventGuardModule</c> en <c>GET /api/v1/host/health</c> (TASK-2705).
+    /// </summary>
+    public sealed class HostBlockingEpisodeDto
+    {
+        public bool Active { get; set; }
+        public string HostMode { get; set; } = string.Empty;
+        public string Source { get; set; } = string.Empty;
+        public string WaitKind { get; set; } = string.Empty;
+        public string Capability { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public string NightEvent { get; set; } = string.Empty;
+        public string Disposition { get; set; } = string.Empty;
+        public string RuleId { get; set; } = string.Empty;
+        public string SheetSource { get; set; } = string.Empty;
+        public string SheetError { get; set; } = string.Empty;
+        public int TimeoutMs { get; set; }
+        public long ProgressAgeMs { get; set; }
+        public int Attempts { get; set; }
+        public bool AttemptIssued { get; set; }
+        public bool Protected { get; set; }
+        public bool Escalated { get; set; }
     }
 
     /// <summary>Ocupación y aforo efectivo de una ubicación (ADR-0011, TASK-3001 / TASK-3005).</summary>

@@ -55,6 +55,12 @@ namespace Pelican4Ever.Core.Server
         public bool IsExternalModDialogueOrLetter { get; init; }
         public bool AgentHostEnabled { get; init; }
         public int RenderLeaseVanillaEventTimeoutTicks { get; init; }
+        public bool IsAdvancingDay { get; init; }
+        public bool HasConnectedPeers { get; init; }
+        public bool IsNightEventNotice { get; init; }
+        public bool DialogueOwnedByEvent { get; init; }
+        /// <summary>Permite una salida forzada del evento (por defecto nunca: perdería efectos y marcas).</summary>
+        public bool AllowForceEventExit { get; init; }
         public int StuckTicks { get; init; }
         public int DelayTicks { get; init; }
         public int HardEventTimeoutTicks { get; init; }
@@ -85,13 +91,15 @@ namespace Pelican4Ever.Core.Server
         public static bool IsBlockingState(
             bool hasCurrentEvent,
             bool isEventUp,
-            HostBlockingMenuKind menuKind)
+            HostBlockingMenuKind menuKind,
+            bool hasActiveFarmEvent = false)
         {
             if (menuKind == HostBlockingMenuKind.SaveGameMenu)
                 return false;
 
             return hasCurrentEvent
                 || isEventUp
+                || hasActiveFarmEvent
                 || menuKind is HostBlockingMenuKind.DialogueBox
                     or HostBlockingMenuKind.ConfirmationDialog
                     or HostBlockingMenuKind.NamingMenu
@@ -99,13 +107,20 @@ namespace Pelican4Ever.Core.Server
                     or HostBlockingMenuKind.ShippingMenu;
         }
 
+        /// <summary>
+        /// Preguntas cuya respuesta por defecto está verificada como segura en un host desatendido.
+        /// Solo la adopción de mascota, que se rechaza siempre para no crear mascotas fantasma.
+        /// </summary>
+        public static bool IsKnownSafeDialogueQuestion(string? lastQuestionKey)
+            => string.Equals(lastQuestionKey?.Trim(), "pet", StringComparison.OrdinalIgnoreCase);
+
         public static int ChooseDialogueResponseIndex(string? lastQuestionKey, IReadOnlyList<string>? responseKeys)
         {
             if (responseKeys == null || responseKeys.Count == 0)
                 return -1;
 
             // Adopción de mascota en el host: rechazar siempre ("No") para no crear mascotas fantasma ni abrir NamingMenu.
-            if (string.Equals(lastQuestionKey?.Trim(), "pet", StringComparison.OrdinalIgnoreCase))
+            if (IsKnownSafeDialogueQuestion(lastQuestionKey))
             {
                 int noIndex = FindMatchingKeyIndex(responseKeys, "no");
                 if (noIndex >= 0)
@@ -137,11 +152,12 @@ namespace Pelican4Ever.Core.Server
                 return HostEventGuardDecision.DoNothing;
 
             bool isShippingMenu = input.ActiveMenuKind == HostBlockingMenuKind.ShippingMenu;
+            bool canConfirmNightEventNotice = CanConfirmNightEventNotice(input);
             if (!input.IsMainPlayer
                 || !input.IsWorldReady
                 || !input.IsUnattendedHost
                 || !input.AutoResolveEnabled
-                || (input.IsRolloverBusy && !isShippingMenu)
+                || (input.IsRolloverBusy && !isShippingMenu && !canConfirmNightEventNotice)
                 || input.IsFestival
                 || input.IsRelayActive
                 || (input.IsExternalModDialogueOrLetter && (input.HasActiveRenderLease || (!input.HasCurrentEvent && !input.IsEventUp)))
@@ -185,8 +201,14 @@ namespace Pelican4Ever.Core.Server
                 if (input.IsDialogueTransitioning)
                     return HostEventGuardDecision.DoNothing;
 
-                if (input.IsDialogueQuestion && input.ResponseKeys.Count > 0)
+                if (canConfirmNightEventNotice)
+                    return new HostEventGuardDecision(HostEventGuardActionKind.AdvanceDialogue);
+
+                if (input.IsDialogueQuestion)
                 {
+                    if (input.ResponseKeys.Count == 0 || !IsKnownSafeDialogueQuestion(input.LastQuestionKey))
+                        return HostEventGuardDecision.DoNothing;
+
                     int idx = ChooseDialogueResponseIndex(input.LastQuestionKey, input.ResponseKeys);
                     return idx >= 0
                         ? new HostEventGuardDecision(HostEventGuardActionKind.AnswerDialogueQuestion, idx)
@@ -204,7 +226,11 @@ namespace Pelican4Ever.Core.Server
             if (input.ActiveMenuKind == HostBlockingMenuKind.ConfirmationDialog)
                 return new HostEventGuardDecision(HostEventGuardActionKind.CancelConfirmationDialog);
 
-            if (input.ActiveMenuKind is HostBlockingMenuKind.NamingMenu or HostBlockingMenuKind.LetterViewerMenu)
+            // NamingMenu implica una decisión de nombre (mascota, hijo, animal): no se cierra en automático.
+            if (input.ActiveMenuKind == HostBlockingMenuKind.NamingMenu)
+                return HostEventGuardDecision.DoNothing;
+
+            if (input.ActiveMenuKind == HostBlockingMenuKind.LetterViewerMenu)
                 return new HostEventGuardDecision(HostEventGuardActionKind.ExitActiveMenu);
 
             if (input.HasCurrentEvent || input.IsEventUp)
@@ -212,11 +238,125 @@ namespace Pelican4Ever.Core.Server
                 if (input.IsEventSkippable)
                     return new HostEventGuardDecision(HostEventGuardActionKind.SkipCurrentEvent);
 
-                if (input.StuckTicks >= Math.Max(minDelayTicks, input.HardEventTimeoutTicks))
+                if ((input.AllowForceEventExit || (input.AgentHostEnabled && input.HasActiveRenderLease))
+                    && input.StuckTicks >= Math.Max(minDelayTicks, input.HardEventTimeoutTicks))
                     return new HostEventGuardDecision(HostEventGuardActionKind.ForceExitCurrentEvent);
             }
 
             return HostEventGuardDecision.DoNothing;
+        }
+
+        /// <summary>
+        /// Decide exclusivamente a partir de una disposición declarada en la hoja (modo
+        /// <c>headless</c>, ADR-0017), aplicando antes los invariantes duros.
+        /// </summary>
+        public static HostEventGuardDecision DecideWithDisposition(
+            HostEventGuardInput input,
+            HostEventDisposition disposition)
+        {
+            if (input == null)
+                return HostEventGuardDecision.DoNothing;
+
+            if (!input.IsMainPlayer
+                || !input.IsWorldReady
+                || !input.IsUnattendedHost
+                || !input.AutoResolveEnabled)
+            {
+                return HostEventGuardDecision.DoNothing;
+            }
+
+            if (input.IsFestival
+                || input.IsRelayActive
+                || input.IsExternalModDialogueOrLetter
+                || input.ActiveMenuKind == HostBlockingMenuKind.SaveGameMenu
+                || input.ActiveMenuKind == HostBlockingMenuKind.NamingMenu)
+            {
+                return HostEventGuardDecision.DoNothing;
+            }
+
+            if (input.HasActiveRenderLease
+                && !(input.AgentHostEnabled && (input.HasCurrentEvent || input.IsEventUp)))
+            {
+                return HostEventGuardDecision.DoNothing;
+            }
+
+            if (input.IsDialogueQuestion && !IsKnownSafeDialogueQuestion(input.LastQuestionKey))
+                return HostEventGuardDecision.DoNothing;
+
+            int minDelayTicks = Math.Max(0, input.DelayTicks);
+            if (input.HasActiveRenderLease && input.AgentHostEnabled)
+            {
+                int leaseTimeout = input.RenderLeaseVanillaEventTimeoutTicks > 0
+                    ? input.RenderLeaseVanillaEventTimeoutTicks
+                    : DefaultRenderLeaseVanillaEventTimeoutTicks;
+                minDelayTicks = Math.Max(minDelayTicks, leaseTimeout);
+            }
+
+            if (input.StuckTicks < minDelayTicks)
+                return HostEventGuardDecision.DoNothing;
+
+            return disposition switch
+            {
+                HostEventDisposition.AdvanceDialogue
+                    when input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox && !input.IsDialogueQuestion
+                    => new HostEventGuardDecision(HostEventGuardActionKind.AdvanceDialogue),
+
+                HostEventDisposition.AnswerKnownSafeQuestion
+                    when input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox
+                         && input.IsDialogueQuestion
+                         && input.ResponseKeys.Count > 0
+                         && IsKnownSafeDialogueQuestion(input.LastQuestionKey)
+                    => new HostEventGuardDecision(
+                        HostEventGuardActionKind.AnswerDialogueQuestion,
+                        ChooseDialogueResponseIndex(input.LastQuestionKey, input.ResponseKeys)),
+
+                HostEventDisposition.ConfirmNativeNotice
+                    when CanConfirmNightEventNotice(input)
+                    => new HostEventGuardDecision(HostEventGuardActionKind.AdvanceDialogue),
+
+                HostEventDisposition.ConfirmShipping
+                    when input.ActiveMenuKind == HostBlockingMenuKind.ShippingMenu && input.CanShippingMenuReceiveInput
+                    => new HostEventGuardDecision(HostEventGuardActionKind.ConfirmShippingMenu),
+
+                HostEventDisposition.CancelConfirmation
+                    when input.ActiveMenuKind == HostBlockingMenuKind.ConfirmationDialog
+                    => new HostEventGuardDecision(HostEventGuardActionKind.CancelConfirmationDialog),
+
+                HostEventDisposition.DismissLetter
+                    when input.ActiveMenuKind == HostBlockingMenuKind.LetterViewerMenu
+                    => new HostEventGuardDecision(HostEventGuardActionKind.ExitActiveMenu),
+
+                HostEventDisposition.SkipEvent
+                    when (input.HasCurrentEvent || input.IsEventUp) && input.IsEventSkippable
+                    => new HostEventGuardDecision(HostEventGuardActionKind.SkipCurrentEvent),
+
+                HostEventDisposition.ForceExitEvent
+                    when input.HasCurrentEvent
+                    => new HostEventGuardDecision(HostEventGuardActionKind.ForceExitCurrentEvent),
+
+                _ => HostEventGuardDecision.DoNothing
+            };
+        }
+
+        /// <summary>
+        /// Aviso nocturno informativo (terremoto, meteorito, cápsula o vendaval) cacheado en
+        /// <c>Game1.farmEvent</c>: solo puede confirmarse por la vía nativa durante
+        /// <c>AdvancingDay</c>, sin peers conectados y con el diálogo asociado a la misma
+        /// instancia del evento (TASK-2706).
+        /// </summary>
+        public static bool CanConfirmNightEventNotice(HostEventGuardInput input)
+        {
+            if (input == null)
+                return false;
+
+            return input.IsRolloverBusy
+                && input.IsAdvancingDay
+                && !input.HasConnectedPeers
+                && input.IsNightEventNotice
+                && input.DialogueOwnedByEvent
+                && input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox
+                && !input.IsDialogueQuestion
+                && !input.IsDialogueTransitioning;
         }
 
         private static int FindMatchingKeyIndex(IReadOnlyList<string> responseKeys, string needle)

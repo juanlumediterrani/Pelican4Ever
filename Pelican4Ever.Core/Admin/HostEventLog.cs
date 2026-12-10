@@ -50,6 +50,13 @@ namespace Pelican4Ever.Core.Admin
         public const string HostDegraded = "host.degraded";
         public const string HostLockdownOverridden = "host.lockdown.overridden";
         public const string HostEventResolved = "host.event.resolved";
+        public const string HostEventDiagnosed = "host.event.diagnosed";
+        public const string HostEventRecovered = "host.event.recovered";
+        public const string HostEventProtected = "host.event.protected";
+        public const string HostEventTimeout = "host.event.timeout";
+        public const string HostEventDispositionApplied = "host.event.disposition.applied";
+        public const string HostEventSheetUnmatched = "host.event.sheet.unmatched";
+        public const string HostEventSheetInvalid = "host.event.sheet.invalid";
     }
 
     /// <summary>

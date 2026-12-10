@@ -51,6 +51,10 @@ namespace Pelican4Ever.Modules
                 || instance.postCloseSave != null
                 || instance.rollover.Stage is not (SafeRolloverStage.Idle or SafeRolloverStage.Failed));
 
+        /// <summary>La transición nativa del día ya arrancó (<c>AdvancingDay</c>) y el host está dentro de <c>Game1.NewDay</c>.</summary>
+        public static bool IsAdvancingDay =>
+            instance != null && instance.rollover.Stage == SafeRolloverStage.AdvancingDay;
+
         public string Name => "DailyRollover";
 
         public ModuleSide Side => ModuleSide.Both;
