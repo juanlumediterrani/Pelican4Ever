@@ -180,6 +180,8 @@
   "catalog.registered_doors": "Registered residences ({{count}} available):",
   "economy.spa_relaxed": "Relaxed: you recover {{points}} energy and health over {{duration}}.",
   "economy.spa_already_used": "You have already enjoyed the Bathhouse today.",
+  "economy.spa_buff_name": "Bathhouse",
+  "economy.spa_buff_description": "Recovering {{points}} energy and health over {{duration}}.",
   "economy.mining_shift_renewed": "Mining shift renewed: Ore nodes have respawned.",
   "economy.satiety_energy_remaining": "Satiety: +{{gain}} energy ({{remaining}} capacity remaining).",
   "economy.satiety_energy_max": "Satiety: +{{gain}} energy (Satiety at maximum).",

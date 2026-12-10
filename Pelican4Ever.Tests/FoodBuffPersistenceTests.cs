@@ -255,6 +255,8 @@ public class FoodBuffPersistenceTests
         Assert.True(FoodBuffPersistenceLogic.IsTransientModBuffId("NatCSpeedN"));
         Assert.True(FoodBuffPersistenceLogic.IsTransientModBuffId("natcspeedn"));
         Assert.False(FoodBuffPersistenceLogic.IsTransientModBuffId("food"));
+        Assert.True(FoodBuffPersistenceLogic.IsTransientModBuffId(FoodBuffPersistenceLogic.SpaBuffId));
+        Assert.True(FoodBuffPersistenceLogic.IsDisallowedBuffId(FoodBuffPersistenceLogic.SpaBuffId));
         Assert.True(FoodBuffPersistenceLogic.IsDisallowedBuffId("NatCSpeedN"));
 
         DateTimeOffset now = new DateTimeOffset(2026, 11, 16, 16, 0, 0, TimeSpan.Zero);

@@ -234,6 +234,8 @@ namespace Pelican4Ever.Modules
                 spaRegenCarry = 0;
             }
 
+            SyncSpaBuffIcon(playerRecord, nowUtc, modCtx.Config.SpaBuffTotalPoints, modCtx.Config.SpaBuffDurationMinutes);
+
             // 3. Descanso sentado (GAP-07), en banco, silla o en el suelo: solo recupera energía mientras dura "Bien comido"
             bool isSitting = (Game1.player.IsSitting() || GroundSitModule.IsLocalSittingOnGround) && !Game1.player.isInBed.Value;
             if (isSitting && !wasSitting)
@@ -912,6 +914,54 @@ namespace Pelican4Ever.Modules
                 // La recuperación en el agua la da el buff del Spa (una vez al día) desde OnOneSecondUpdateTicked.
                 __instance.swimTimer = Math.Max(__instance.swimTimer, 50);
             }
+        }
+
+        /// <summary>
+        /// Refleja el buff del Spa en la barra de buffs con un icono de energía, como un buff de comida. Es solo
+        /// visual: la duración se recalcula cada segundo desde <see cref="PlayerRecord.SpaBuffUntilUtc"/> (tiempo real)
+        /// y el icono se quita en cuanto el buff termina.
+        /// </summary>
+        private static void SyncSpaBuffIcon(PlayerRecord record, DateTimeOffset nowUtc, int totalPoints, int durationMinutes)
+        {
+            BuffManager buffs = Game1.player.buffs;
+            string id = FoodBuffPersistenceLogic.SpaBuffId;
+
+            if (!record.IsSpaBuffActive(nowUtc))
+            {
+                if (buffs.IsApplied(id))
+                    buffs.Remove(id);
+                return;
+            }
+
+            double remaining = (record.SpaBuffUntilUtc - nowUtc).TotalMilliseconds;
+            int remainingMs = (int)Math.Clamp(Math.Ceiling(remaining), 1, int.MaxValue);
+            int totalMs = (int)Math.Clamp(durationMinutes * 60_000L, 1, int.MaxValue);
+
+            if (buffs.AppliedBuffs.TryGetValue(id, out Buff? existing))
+            {
+                existing.millisecondsDuration = remainingMs;
+                existing.totalMillisecondsDuration = Math.Max(totalMs, remainingMs);
+                return;
+            }
+
+            string name = I18n.Get("economy.spa_buff_name");
+            var buff = new Buff(
+                id: id,
+                source: name,
+                displaySource: name,
+                duration: remainingMs,
+                iconTexture: Game1.buffsIcons,
+                iconSheetIndex: Buff.maxStamina,
+                effects: null,
+                isDebuff: false,
+                displayName: name,
+                description: I18n.Get("economy.spa_buff_description", new
+                {
+                    points = totalPoints,
+                    duration = FormatMinutes(durationMinutes)
+                }));
+            buff.totalMillisecondsDuration = Math.Max(totalMs, remainingMs);
+            buffs.Apply(buff);
         }
 
         public static bool Prefix_ClearInactiveMines()

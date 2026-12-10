@@ -180,6 +180,8 @@
   "catalog.registered_doors": "Residencias registradas ({{count}} disponibles):",
   "economy.spa_relaxed": "Relajado: recuperas {{points}} de energía y salud durante {{duration}}.",
   "economy.spa_already_used": "Ya has disfrutado del Spa hoy.",
+  "economy.spa_buff_name": "Spa",
+  "economy.spa_buff_description": "Recuperando {{points}} de energía y salud durante {{duration}}.",
   "economy.mining_shift_renewed": "Turno minero renovado: Las vetas de mineral han reaparecido.",
   "economy.satiety_energy_remaining": "Saciedad: +{{gain}} energía ({{remaining}} de capacidad restante).",
   "economy.satiety_energy_max": "Saciedad: +{{gain}} energía (Saciedad al máximo).",

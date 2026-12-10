@@ -180,6 +180,8 @@
   "catalog.registered_doors": "已登记的居所（{{count}} 处可选）：",
   "economy.spa_relaxed": "放松：在 {{duration}} 内恢复 {{points}} 点精力和体力。",
   "economy.spa_already_used": "你今天已经泡过澡了。",
+  "economy.spa_buff_name": "温泉",
+  "economy.spa_buff_description": "在 {{duration}} 内恢复 {{points}} 点能量和生命值。",
   "economy.mining_shift_renewed": "采矿班次已刷新：矿脉重新出现了。",
   "economy.satiety_energy_remaining": "饱腹值：+{{gain}} 精力（还能再涨 {{remaining}} 点）。",
   "economy.satiety_energy_max": "饱腹值：+{{gain}} 精力（饱腹值已满）。",

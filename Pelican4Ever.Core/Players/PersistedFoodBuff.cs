@@ -253,6 +253,12 @@ namespace Pelican4Ever.Core.Players
         public const int MaxFoodBuffDurationMs = 48 * 60 * 60 * 1000;
 
         /// <summary>
+        /// Identificador del buff visual del Spa (ADR-0006 §3). Solo es el icono en la barra de buffs: su fuente de
+        /// verdad es <c>PlayerRecord.SpaBuffUntilUtc</c>, así que nunca se escala ni se persiste como buff de comida.
+        /// </summary>
+        public const string SpaBuffId = "Pelican4Ever.Spa";
+
+        /// <summary>
         /// Devuelve true si el identificador corresponde a un buff transitorio de mod externo (p. ej. carga de red
         /// <c>NatCSpeedN</c> de Nature In The Valley) cuya duración en milisegundos reales no debe escalarse ni persistirse.
         /// </summary>
@@ -261,7 +267,8 @@ namespace Pelican4Ever.Core.Players
             if (string.IsNullOrWhiteSpace(id))
                 return false;
 
-            return string.Equals(id, "NatCSpeedN", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(id, "NatCSpeedN", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, SpaBuffId, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
