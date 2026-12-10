@@ -124,6 +124,11 @@ namespace Pelican4Ever.Core.Networking
         /// <c>Core/World</c> (<c>LocationCapacityLogic</c>, <c>ResidenceRootSyncTracker</c>) y aumento de capacidad en
         /// <c>AdmissionLogic.cs</c>.
         /// </para>
+        /// <para>
+        /// <b>Release v0.6.0 (base 0.5.9):</b> se confirma <c>0.6.0</c> como primera release de la serie (<c>--check</c> OK).
+        /// <see cref="SemVer"/> ignora el sufijo <c>-dev</c>, así que los clientes <c>0.6.0-dev</c> siguen entrando; los
+        /// cambios posteriores que ven los clientes (mapa de la Granja Host, TASK-2802) son de aspecto más una casilla de valla.
+        /// </para>
         /// </summary>
         public static readonly SemVer MinCompatibleClientVersion = new(0, 6, 0);
 
