@@ -543,6 +543,88 @@ public class HostEventGuardLogicTests
     }
 
     [Fact]
+    public void SheetDisposition_HumanHostAndRenderLeaseNeverAct_ADR0017()
+    {
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+            {
+                IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = false, AutoResolveEnabled = true,
+                ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+                StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+            }, HostEventDisposition.AdvanceDialogue).Action);
+
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+            {
+                IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+                HasActiveRenderLease = true, AgentHostEnabled = false,
+                ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+                StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+            }, HostEventDisposition.AdvanceDialogue).Action);
+    }
+
+    [Fact]
+    public void SheetDisposition_CancelConfirmationAndDismissLetter_ADR0017()
+    {
+        Assert.Equal(HostEventGuardActionKind.CancelConfirmationDialog,
+            HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+            {
+                IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+                ActiveMenuKind = HostBlockingMenuKind.ConfirmationDialog,
+                StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+            }, HostEventDisposition.CancelConfirmation).Action);
+
+        Assert.Equal(HostEventGuardActionKind.ExitActiveMenu,
+            HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+            {
+                IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+                ActiveMenuKind = HostBlockingMenuKind.LetterViewerMenu,
+                StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+            }, HostEventDisposition.DismissLetter).Action);
+    }
+
+    [Fact]
+    public void SheetDisposition_AnswerKnownSafeQuestion_WithoutResponses_DoesNothing_ADR0017()
+    {
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+            {
+                IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+                ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+                IsDialogueQuestion = true, LastQuestionKey = "pet", ResponseKeys = Array.Empty<string>(),
+                StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+            }, HostEventDisposition.AnswerKnownSafeQuestion).Action);
+    }
+
+    [Fact]
+    public void DefaultSheetAndPolicy_ConfirmTheEarthquakeNotice_ADR0017()
+    {
+        HostEventDispositionSheetLoadResult sheet = HostEventDispositionSheetParser.Parse(
+            HostEventDispositionSheetParser.DefaultJson,
+            "default");
+        HostEventDispositionRule rule = sheet.Sheet!.Find(new HostEventFingerprint
+        {
+            Source = HostEpisodeSource.FarmEvent,
+            EventType = "SoundInTheNightEvent",
+            NightEvent = HostNightEventKind.Earthquake,
+            MenuKind = HostBlockingMenuKind.DialogueBox,
+            Owner = HostEventOwner.Host
+        })!;
+        Assert.True(HostEventDispositionSheetParser.TryParseDisposition(rule.Disposition, out HostEventDisposition disposition));
+
+        HostEventGuardDecision decision = HostEventGuardLogic.DecideWithDisposition(new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true, IsAdvancingDay = true, HasConnectedPeers = false,
+            IsNightEventNotice = true, DialogueOwnedByEvent = true,
+            ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        }, disposition);
+
+        Assert.Equal(HostEventGuardActionKind.AdvanceDialogue, decision.Action);
+    }
+
+    [Fact]
     public void SheetDisposition_ConfirmShipping_RequiresReadyMenu_ADR0017()
     {
         Assert.Equal(HostEventGuardActionKind.ConfirmShippingMenu,

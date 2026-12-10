@@ -40,6 +40,23 @@ public class HostModeTests
         Assert.Equal(expected, HostModeResolver.RequiresAutoHostSaveName(configured));
     }
 
+    [Theory]
+    [InlineData(null, false, false, HostMode.Human)]
+    [InlineData("desconocido", true, false, HostMode.Headless)]
+    [InlineData("  AGENT  ", true, false, HostMode.Agent)]
+    public void Resolve_NullUnknownOrPaddedValues_FallBackPredictably(string? configured, bool hasSave, bool agentHost, HostMode expected)
+    {
+        Assert.Equal(expected, HostModeResolver.Resolve(configured, hasSave, agentHost));
+    }
+
+    [Fact]
+    public void Describe_ReturnsTheConfigToken()
+    {
+        Assert.Equal("human", HostModeResolver.Describe(HostMode.Human));
+        Assert.Equal("agent", HostModeResolver.Describe(HostMode.Agent));
+        Assert.Equal("headless", HostModeResolver.Describe(HostMode.Headless));
+    }
+
     [Fact]
     public void Config_ExplicitAgentWithoutAutoHost_IsRejected()
     {

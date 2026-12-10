@@ -53,7 +53,7 @@ En los tres modos, una decisión de jugador pendiente, un diálogo de otro mod, 
 
 #### 3.1 Ficheros y carga
 
-- Nombre por defecto de la hoja del operador: `event-dispositions.json` en la carpeta de datos del mod, configurable con `EventDispositionSheetPath`.
+- Nombre por defecto de la hoja del operador: `event-dispositions.json` en la carpeta de datos del mod, configurable con `EventDispositionSheetPath`. Las rutas relativas se resuelven desde la carpeta del mod, nunca desde el directorio de proceso.
 - Si no hay hoja configurada se usa la hoja por defecto que envía el mod: `event-dispositions.default.json`.
 - La hoja se lee al arrancar el mod y se vuelve a leer en `SaveLoaded` y `DayStarted`. **Nunca** se recarga a mitad de un episodio: un evento no puede ser respondido por una hoja que cambió bajo sus pies.
 - Hoja configurada ausente, ilegible, con `FormatVersion` desconocida o con una regla inválida → **fail-closed**: no se usa la hoja por defecto en silencio; todo episodio queda en `Protect` con diagnóstico `host.event.sheet.invalid`.

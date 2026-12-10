@@ -2795,6 +2795,26 @@ El terremoto tiene una incidencia confirmada en Pelican4Ever. Para los demás ca
   * **Prioridad:** Alta (P1). Depende de `TASK-2705`, `TASK-2706` y `TASK-2707`.
   * Preparar partidas aisladas para el catálogo inicial. Para cada caso, registrar cómo disparar el evento, qué propietario debe recibirlo, qué señal autoriza la acción y qué estado debe persistir al recargar. Incluir guardados que distingan una acción informativa de otra interactiva y un cliente compatible para medir admisión y sincronización.
   * **Aceptación previa a LIVE:** El laboratorio puede restaurar y volver a disparar cada ruta incluida en la campaña sin depender del azar ni de producción. Las pruebas unitarias de política y diagnóstico están en verde. La reproducción contra el runtime anterior y la verificación en el juego real se ejecutan en [LIVE-2702](live-agent-tests-backlog.md#live-2702).
+  * **Progreso (2026-12-10):** criterios de regresión registrados; faltan las partidas aisladas reproducibles. Expectativa por modo: `human` nunca actúa, `agent` solo ejecuta esperas nativas seguras y `headless` obedece la hoja (ADR-0017).
+
+    | Caso | Disparo | Propietario | Señal que autoriza | Acción esperada | Estado a persistir tras recargar |
+    | --- | --- | --- | --- | --- | --- |
+    | Terremoto (4) | Rollover 2→3 de verano, año 1 | Host | `showedMessage`, `afterDialogues.Target == farmEvent`, `DialogueBox` listo, `AdvancingDay`, 0 peers | Avance nativo del aviso | Ferrocarril y spa accesibles; admisión recuperada |
+    | Meteorito (1) | Noche elegible con terreno válido | Host | Igual que terremoto | Avance nativo | `ResourceClump` 622 una sola vez |
+    | Cápsula (0) | Noche elegible, año 2+ | Host | Igual que terremoto | Avance nativo | Objeto `(BC)96` y marca de la cápsula |
+    | Vendaval (5) | Noche tras restaurar el invernadero | Host | Igual, tras la espera nativa de 14 s | Avance nativo | Tocón gigante y su interacción |
+    | Búho (3) | Noche elegible | Host | Sin mensaje | Ninguna (control) | Estatua `(BC)95` una sola vez |
+    | Ataque animal (2) | Noche con ganado | Host | Sin mensaje | Ninguna (control) | Animal retirado y humor del ganado |
+    | Pregunta familiar o de nombre | Condición personal | Host | `DialogueBox.isQuestion` | Protegida; solo `pet` se rechaza | Sin nacimientos duplicados |
+    | Centro Cívico | 5 de primavera, bus, día seco 08:00–13:00 | Host | Fase nativa | Avance informativo | Acceso al Centro, carta y lectura junimo |
+    | Clint y el horno | Primer cobre + salida 06:00–11:30 | Host | Fase nativa | Avance informativo | Receta concedida una vez por jugador |
+    | Marnie y la mascota | Salida de casa, primavera año 1 | Host | Pregunta `pet` | Rechazar (`No`) | Sin mascota fantasma; adopción de cliente intacta |
+    | Demetrius y la cueva | 25.000 g acumulados | Host | Pregunta de cueva | Protegida | Elección murciélagos/setas conservada |
+    | Willy y la pescadería | Tras 1 de verano año 1 al entrar | Host | Fase nativa | Avance informativo | Marca de progreso, tienda y cadena del barco |
+    | Tablón de encargos | Desde 2 de otoño año 1 | Host | Presentación | Avance informativo; aceptar un encargo queda protegido | Tablón utilizable |
+    | Abuelo | 1 de primavera año 3 | Host | Escena | Avance informativo | Puntuación y velas del santuario |
+    | Menú de venta | Rollover | Host | `ShippingCanReceiveInput` | `ConfirmShippingMenu` | Día nuevo con backup SHA-256 |
+    | Guardado nativo | Rollover | Host | `SaveGameMenu` | Esperar, nunca pulsar | `rollover.completed` con la copia del día nuevo |
 
 ---
 

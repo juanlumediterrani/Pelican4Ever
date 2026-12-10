@@ -30,8 +30,6 @@ namespace Pelican4Ever.Modules
     {
         private const int ActionCooldownTicks = 30;
         private const int HardEventTimeoutSeconds = 20;
-        private const string DefaultSheetFileName = "event-dispositions.default.json";
-        private const string RuntimeSheetFileName = "event-dispositions.runtime.json";
 
         private static readonly Stopwatch MonotonicClock = Stopwatch.StartNew();
         private static readonly FieldInfo? NightBehaviorField = AccessTools.Field(typeof(SoundInTheNightEvent), "behavior");
@@ -137,9 +135,10 @@ namespace Pelican4Ever.Modules
             if (context == null)
                 return;
 
-            runtimeSheetPath = string.IsNullOrWhiteSpace(context.Config.EventDispositionRuntimePath)
-                ? Path.Combine(Constants.DataPath, RuntimeSheetFileName)
-                : context.Config.EventDispositionRuntimePath;
+            runtimeSheetPath = HostEventSheetPaths.ResolveRuntimeSheet(
+                context.Config.EventDispositionRuntimePath,
+                context.Helper.DirectoryPath,
+                Constants.DataPath);
 
             if (hostMode != HostMode.Headless)
             {
@@ -151,15 +150,22 @@ namespace Pelican4Ever.Modules
 
             LoadRuntimeEntries();
 
-            string configuredPath = context.Config.EventDispositionSheetPath;
-            if (string.IsNullOrWhiteSpace(configuredPath))
+            string configuredSetting = context.Config.EventDispositionSheetPath;
+            if (string.IsNullOrWhiteSpace(configuredSetting))
             {
-                string defaultPath = Path.Combine(Constants.DataPath, DefaultSheetFileName);
+                string defaultPath = HostEventSheetPaths.ResolveConfiguredSheet(
+                    null,
+                    context.Helper.DirectoryPath,
+                    Constants.DataPath);
                 TryEnsureDefaultSheetFile(defaultPath);
                 ApplySheet(HostEventDispositionSheetParser.Parse(HostEventDispositionSheetParser.DefaultJson, "default"), "Default");
                 return;
             }
 
+            string configuredPath = HostEventSheetPaths.ResolveConfiguredSheet(
+                configuredSetting,
+                context.Helper.DirectoryPath,
+                Constants.DataPath);
             try
             {
                 string json = File.ReadAllText(configuredPath);
@@ -376,14 +382,59 @@ namespace Pelican4Ever.Modules
                 HardEventTimeoutTicks = hardTimeoutTicks
             };
 
-            HostEventGuardDecision decision = hostMode == HostMode.Headless
-                ? DecideHeadless(input, rule, disposition, diagnostic)
-                : HostEventGuardLogic.Decide(input);
+            HostEventGuardDecision decision;
+            bool usedTimeout = false;
+            if (hostMode == HostMode.Headless)
+                decision = DecideHeadless(input, rule, disposition, diagnostic, out usedTimeout);
+            else
+                decision = HostEventGuardLogic.Decide(input);
 
             if (decision.Action == HostEventGuardActionKind.None)
             {
                 episodeTracker.MarkProtected();
+                AdminApiModule.EventLog.Append(
+                    HostEventTypes.HostEventProtected,
+                    Game1.Date?.TotalDays ?? 0,
+                    Game1.timeOfDay,
+                    $"Host protege la espera sin acción autorizada ({diagnostic.WaitKind}, {diagnostic.Capability}).",
+                    new Dictionary<string, object?>
+                    {
+                        ["episode"] = diagnostic.EpisodeKey,
+                        ["waitKind"] = diagnostic.WaitKind.ToString(),
+                        ["hostMode"] = hostModeSnapshot,
+                        ["ruleId"] = ruleIdSnapshot
+                    });
                 return;
+            }
+
+            if (hostMode == HostMode.Headless && rule != null)
+            {
+                AdminApiModule.EventLog.Append(
+                    HostEventTypes.HostEventDispositionApplied,
+                    Game1.Date?.TotalDays ?? 0,
+                    Game1.timeOfDay,
+                    $"Hoja aplicó '{rule.Id}': {disposition}{(usedTimeout ? " (OnTimeout)" : string.Empty)}.",
+                    new Dictionary<string, object?>
+                    {
+                        ["ruleId"] = rule.Id,
+                        ["disposition"] = disposition.ToString(),
+                        ["usedTimeout"] = usedTimeout,
+                        ["capability"] = rule.Capability
+                    });
+            }
+
+            if (usedTimeout)
+            {
+                AdminApiModule.EventLog.Append(
+                    HostEventTypes.HostEventTimeout,
+                    Game1.Date?.TotalDays ?? 0,
+                    Game1.timeOfDay,
+                    $"Timeout de la regla '{rule?.Id}': se aplica OnTimeout.",
+                    new Dictionary<string, object?>
+                    {
+                        ["ruleId"] = rule?.Id ?? string.Empty,
+                        ["progressAgeMs"] = diagnostic.ProgressAgeMs
+                    });
             }
 
             ExecuteDecision(decision, dialogueBox, responseKeys);
@@ -395,8 +446,10 @@ namespace Pelican4Ever.Modules
             HostEventGuardInput input,
             HostEventDispositionRule? rule,
             HostEventDisposition disposition,
-            HostEpisodeDiagnostic diagnostic)
+            HostEpisodeDiagnostic diagnostic,
+            out bool usedTimeout)
         {
+            usedTimeout = false;
             HostEventGuardDecision decision = HostEventGuardLogic.DecideWithDisposition(input, disposition);
             if (decision.Action != HostEventGuardActionKind.None || rule == null)
                 return decision;
@@ -405,6 +458,7 @@ namespace Pelican4Ever.Modules
                 && onTimeout != HostEventDisposition.Protect
                 && diagnostic.ProgressAgeMs >= Math.Max(1, rule.TimeoutMs))
             {
+                usedTimeout = true;
                 return HostEventGuardLogic.DecideWithDisposition(input, onTimeout);
             }
 

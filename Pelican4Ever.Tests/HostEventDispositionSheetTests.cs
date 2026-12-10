@@ -69,6 +69,88 @@ public class HostEventDispositionSheetTests
     }
 
     [Fact]
+    public void OnTimeout_ForceExitWithoutRisk_IsRejected()
+    {
+        const string json = """
+        {
+          "FormatVersion": 1,
+          "Rules": [
+            {
+              "Id": "x",
+              "Match": { "MenuKind": "DialogueBox" },
+              "Disposition": "Protect",
+              "OnTimeout": "ForceExitEvent"
+            }
+          ]
+        }
+        """;
+
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(json, "test");
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, error => error.Contains("OnTimeout"));
+    }
+
+    [Fact]
+    public void UnknownMatchEnum_IsRejected()
+    {
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(
+            "{\"FormatVersion\":1,\"Rules\":[{\"Id\":\"x\",\"Match\":{\"MenuKind\":\"TeleportMenu\"},\"Disposition\":\"Protect\"}]}",
+            "test");
+
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, error => error.Contains("MenuKind"));
+    }
+
+    [Fact]
+    public void UnknownDefaultDisposition_IsRejected()
+    {
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(
+            "{\"FormatVersion\":1,\"DefaultDisposition\":\"Teleport\",\"Rules\":[]}",
+            "test");
+
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, error => error.Contains("DefaultDisposition"));
+    }
+
+    [Fact]
+    public void NullMatch_IsRejected()
+    {
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(
+            "{\"FormatVersion\":1,\"Rules\":[{\"Id\":\"x\",\"Match\":null,\"Disposition\":\"Protect\"}]}",
+            "test");
+
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, error => error.Contains("Match"));
+    }
+
+    [Fact]
+    public void DispositionNames_AreCaseInsensitive()
+    {
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(
+            "{\"FormatVersion\":1,\"Rules\":[{\"Id\":\"x\",\"Match\":{\"MenuKind\":\"dialoguebox\"},\"Disposition\":\"protect\"}]}",
+            "test");
+
+        Assert.True(result.Ok);
+    }
+
+    [Fact]
+    public void DefaultSheet_CoversShippingAndLetter()
+    {
+        HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse(
+            HostEventDispositionSheetParser.DefaultJson,
+            "default");
+
+        Assert.Equal("vanilla.shipping", result.Sheet!.Find(new HostEventFingerprint
+        {
+            MenuKind = HostBlockingMenuKind.ShippingMenu
+        })!.Id);
+        Assert.Equal("vanilla.letter", result.Sheet.Find(new HostEventFingerprint
+        {
+            MenuKind = HostBlockingMenuKind.LetterViewerMenu
+        })!.Id);
+    }
+
+    [Fact]
     public void InvalidJson_FailsClosed()
     {
         HostEventDispositionSheetLoadResult result = HostEventDispositionSheetParser.Parse("{ no es json", "test");

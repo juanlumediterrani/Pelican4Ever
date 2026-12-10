@@ -384,7 +384,8 @@ namespace Pelican4Ever.Core.Config
         public string EventDispositionSheetPath { get; set; } = string.Empty;
 
         /// <summary>
-        /// Ruta de la hoja de ejecución que rellena el mod (ADR-0017). Vacía (por defecto) usa <c>&lt;mod&gt;/event-dispositions.runtime.json</c>.
+        /// Ruta de la hoja de ejecución que rellena el mod (ADR-0017). Vacía (por defecto) usa
+        /// <c>event-dispositions.runtime.json</c> en <c>Constants.DataPath</c>; una ruta relativa se resuelve desde la carpeta del mod.
         /// </summary>
         public string EventDispositionRuntimePath { get; set; } = string.Empty;
 
