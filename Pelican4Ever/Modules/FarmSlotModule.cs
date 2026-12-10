@@ -1529,9 +1529,37 @@ namespace Pelican4Ever.Modules
                 RestoreHostFarmPetBowlGround(backLayer, sheetOutdoorsFarm);
                 SetTileIfValid(bldLayer, sheetOutdoorsFarm, 56, 9, VerticalMultiTileClassifier.FenceMidBaseTileIndex);
                 SetTileIfValid(frontLayer, sheetOutdoorsFarm, 56, 8, VerticalMultiTileClassifier.FenceMidTopTileIndex);
+
+                // Retoques finales hechos a mano en Tiled sobre el mapa generado (2026-12-10)
+                ApplyHostFarmHandRetouches(hostMap, sheetOutdoorsFarm, westPassageActive: farmPlaza?.West != null);
             }
 
             return hostMap;
+        }
+
+        /// <summary>
+        /// Aplica los últimos ajustes de casillas hechos en Tiled sobre <c>Pelican4Ever_HostFarm.tmx</c>. El mapa se
+        /// sigue generando en código; esta lista es el resultado de esos ajustes, no se lee el TMX. Los objetos,
+        /// edificios y cultivos colocados se guardan con la partida por casilla y no se ven afectados.
+        /// </summary>
+        private static void ApplyHostFarmHandRetouches(xTile.Map hostMap, xTile.Tiles.TileSheet sheet, bool westPassageActive)
+        {
+            foreach (HostFarmRetouch r in HostFarmRetouches.For(westPassageActive))
+            {
+                xTile.Layers.Layer? layer = hostMap.GetLayer(r.Layer);
+                if (layer == null || r.X < 0 || r.X >= layer.LayerWidth || r.Y < 0 || r.Y >= layer.LayerHeight)
+                    continue;
+
+                // Como en Tiled: se cambia el gráfico y se conservan las propiedades de la casilla (p. ej. Type=Dirt)
+                xTile.Tiles.Tile? previous = layer.Tiles[r.X, r.Y];
+                var tile = new xTile.Tiles.StaticTile(layer, sheet, xTile.Tiles.BlendMode.Alpha, r.TileIndex);
+                if (previous != null)
+                {
+                    foreach (var property in previous.Properties)
+                        tile.Properties[property.Key] = property.Value;
+                }
+                layer.Tiles[r.X, r.Y] = tile;
+            }
         }
 
         /// <summary>
