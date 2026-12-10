@@ -2999,3 +2999,12 @@ El terremoto tiene una incidencia confirmada en Pelican4Ever. Para los demás ca
     1. Rama corta desde `main` con el bloque reconciliado; `dotnet build` sin advertencias y `dotnet test` en verde.
     2. Captura en juego (cliente de desarrollo) del desfiladero antes y después, sin huecos ni sombras cortadas.
     3. Si la Épica 28 (TMX paralelos) ya cubre este mapa, el retoque se hace en el TMX y la rama se borra sin integrar.
+
+- [ ] **TASK-3017 · Android: cierre al procesar geodas por correo**
+  * **Prioridad:** Media. **Estado:** pendiente de investigación. Seguimiento empresarial: `TASK-2026-00093` (PROJ-0005).
+  * **Incidencia comunicada:** en Android el juego se cierra al procesar geodas mediante el servicio por correo de Clint. Las versiones, los pasos exactos y la traza aún no se han facilitado; no se atribuye una causa sin evidencia. Funcionalidad relacionada: `TASK-2207`.
+  * **Criterios de aceptación:**
+    1. Recoger versiones y registro SMAPI, reproducir y documentar las condiciones del fallo sin incluir datos sensibles.
+    2. Identificar y corregir la causa, con una prueba de regresión automatizada cuando sea viable.
+    3. Verificar en Android que procesar geodas por correo no cierra el juego y conserva el cobro y la entrega previstos; documentar la prueba real y su build.
+    4. Comprobar que la corrección no rompe el procesamiento por correo en escritorio.
