@@ -41,9 +41,9 @@ simplificado** (`*.zh-CN.md`).
 | Pruebas con jugadores | [ES](../test-users-tasks.md) | Calibración y verificaciones visuales o interactivas con jugadores humanos (**solo en español**) |
 | Cosmética del host | [ES](../agents/README.md) | Sprite del dragón y utilidades de pixel art (**solo en español**) |
 
-## Panel web (fuera de `main` y `dev`)
+## Panel web (fuera de `main`)
 
-El Dashboard web **no está** en `main` ni en `dev`: vive en la rama `feat/web-panel`, donde además
+El Dashboard web **no está** en `main`: vive en la rama `feat/web-panel`, donde además
 está refactorizado para servirse desde `assets/dashboard.html` en vez de una constante embebida en
 el DLL. La API REST (`/api/v1/host/*` y `/api/*`) no depende del panel y sigue igual.
 

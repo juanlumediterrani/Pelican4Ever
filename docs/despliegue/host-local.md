@@ -176,7 +176,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8085/api/v1/host/cloc
 ```
 
 No hay panel web en esta versión: el panel vive en la rama `feat/web-panel` y no está en
-`main` ni en `dev`. Todo lo que hace se hace por la API (`/api/v1/host/`).
+`main`. Todo lo que hace se hace por la API (`/api/v1/host/`).
 
 ---
 
