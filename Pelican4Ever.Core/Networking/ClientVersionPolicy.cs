@@ -150,6 +150,7 @@ namespace Pelican4Ever.Core.Networking
             "Pelican4Ever/Modules/PersistenceModule.cs",
             "Pelican4Ever/Modules/ProbationTelemetryModule.cs",
             "Pelican4Ever/Modules/RolloverLockModule.cs",
+            "Pelican4Ever/Modules/ShippingBinPersistenceModule.cs",
             "Pelican4Ever.Core/Networking/ClientModRequirements.cs",
             "Pelican4Ever.Core/Networking/ClientVersionPolicy.cs",
             "Pelican4Ever.Core/Networking/StalePeerContext.cs",

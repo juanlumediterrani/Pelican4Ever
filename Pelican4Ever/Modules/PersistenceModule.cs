@@ -127,6 +127,7 @@ namespace Pelican4Ever.Modules
                 }
 
                 EconomyModule.PrepareFoodBuffsForSave(context);
+                ShippingBinPersistenceModule.PrepareForSave(context);
                 context.Helper.Data.WriteSaveData(ServerWorldState.SaveDataKey, context.WorldState);
                 Framework.PlayerStateFileWriter.TryWriteSnapshot(context, reason);
                 context.Monitor.Log($"ServerWorldState guardado en la partida maestra ({reason}).", LogLevel.Trace);

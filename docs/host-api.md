@@ -235,6 +235,7 @@ Registra el descanso diario del jugador anfitrión (`RestedOnGameDay` y `LastAct
 Programa o cancela un reinicio controlado del servidor (`TASK-804` / `TASK-1608`), equivalente al comando de consola `p4e_safe_restart`.
 - Avisa a los jugadores conectados con antelación configurable (`warningMinutes`).
 - Calcula e informa del progreso diario en riesgo (`ProgressAtRisk`) desde el último checkpoint intradía (o desde las 06:00 si no hubo ninguno hoy).
+- `ProgressAtRisk.PendingShippingBinUnits` cuenta los objetos que hay ahora en los cajones de envío personales (carteras separadas). Cada guardado los copia aparte y la carga del mismo día los repone (`TASK-1609`); si el checkpoint previo a un `immediate` se omite o falla, lo enviado desde el último guardado se pierde sin cobrarse.
 - Por defecto (`immediate: false`, `restartAfterCheckpoint: false`), espera hasta justo después del siguiente guardado/Rollover (`WaitingForNextSave: true`).
 - Con `restartAfterCheckpoint: true`, reinicia justo después del siguiente checkpoint intradía completado (o tras el rollover si llega antes).
 - Si se solicita `immediate: true` por causa mayor, intenta lanzar un checkpoint tras los minutos de preaviso y ejecuta el reinicio al terminar (o aunque el checkpoint se omita/falle).
@@ -272,6 +273,7 @@ Programa o cancela un reinicio controlado del servidor (`TASK-804` / `TASK-1608`
     "WouldLoseUnsavedDayProgress": true,
     "LastCheckpointAtUtc": null,
     "LastCheckpointGameTime": null,
+    "PendingShippingBinUnits": 0,
     "Summary": "Progreso no guardado del día 12 (8h 30m desde las 06:00, 2 jugador(es) conectado(s), 1 sin descansar hoy). Stardew Valley solo guarda al cambiar de día (Rollover)."
   },
   "EventId": 57

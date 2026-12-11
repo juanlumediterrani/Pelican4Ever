@@ -47,6 +47,7 @@ namespace Pelican4Ever
             // Orden de registro = orden de dependencia. Cada iteración del backlog añade aquí sus módulos.
             RegisterModules(
                 new PersistenceModule(),
+                new ShippingBinPersistenceModule(),
                 new ClientVersionGuardModule(),
                 new RolloverLockModule(),
                 new ClientSecurityModule(),
