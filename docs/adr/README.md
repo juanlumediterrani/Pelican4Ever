@@ -23,6 +23,7 @@ por otro ADR. La tabla es el índice; el detalle está en cada fichero.
 | [0014](0014-coresidencia-propiedad-compartida-y-progreso-individual.md) | Co-residencia: casa, muebles, edificios, animales y mascotas compartidos entre Propietario e Inquilino; resto del progreso individual | Aceptado (amplía 0010) | 2026-12-04 |
 | [0015](0015-voyager-bridge-topology-and-player-state-file.md) | Topología declarativa de mapas puente para Voyager (`pelican-bridge-topology-v1`) y fichero de estado por guardado sin credenciales (`pelican-player-state-v1`) | Aceptado | 2026-12-07 |
 | [0016](0016-multi-device-player-binding.md) | Vinculación de múltiples dispositivos por peón (`p4e_device_link`, tope configurable) y restauración de identidad local desde `GlobalData` | Aceptado (amplía 0007) | 2026-12-09 |
+| [0017](0017-host-event-disposition-modes.md) | Modos de anfitrión (`human`/`agent`/`headless`) y hoja declarativa de disposiciones ante eventos, con timeout por regla y sin timeout universal | Aceptado | 2026-12-10 |
 
 ## Cómo leerlos
 

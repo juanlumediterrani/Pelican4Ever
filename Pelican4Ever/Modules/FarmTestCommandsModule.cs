@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using HarmonyLib;
 using Microsoft.Xna.Framework;
 using Pelican4Ever.Core.Admin;
 using Pelican4Ever.Core.Players;
@@ -12,6 +13,8 @@ using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
 using StardewValley.Buildings;
+using StardewValley.Events;
+using StardewValley.Extensions;
 using StardewValley.Locations;
 using StardewValley.Menus;
 using StardewValley.Monsters;
@@ -36,6 +39,7 @@ namespace Pelican4Ever.Modules
         private const string MsgSkill = "FarmTest.Skill";
         private const string MsgResult = "FarmTest.Result";
 
+        private static FarmTestCommandsModule? instance;
         private ModContext context = null!;
         private ChatBox? replyChat;
 
@@ -53,17 +57,43 @@ namespace Pelican4Ever.Modules
             ("p4e_weather", "Fija el clima del valle: p4e_weather <sun|rain|storm> [today|tomorrow]", (m, a) => m.OnWeather(a)),
             ("p4e_skill", "Fija un nivel de habilidad: p4e_skill <jugador> <farming|fishing|foraging|mining|combat|luck> <0-10>", (m, a) => m.OnSkill(a)),
             ("p4e_farm_populate", "Puebla N residencias (16|32|64) con dueño, gallinero, cultivos y 2 anexos cada una para laboratorio.", (m, a) => m.OnPopulate(a)),
+            ("p4e_force_farm_event", "Fuerza el evento de granja del próximo rollover: p4e_force_farm_event <0..5>. 0 cápsula, 1 meteorito, 2 ataque animal, 3 búho, 4 terremoto, 5 vendaval.", (m, a) => m.OnForceFarmEvent(a)),
+            ("p4e_list_events", "Lista ids de evento de una ubicación: p4e_list_events <ubicacion> [texto]", (m, a) => m.OnListEvents(a)),
+            ("p4e_play_event", "Inicia un evento vanilla por id saltando precondiciones y eventsSeen: p4e_play_event <eventId>", (m, a) => m.OnPlayEvent(a)),
+            ("p4e_animal_probe", "Diagnostica la selección del ataque animal: edificios, puerta, vivos, animales y tirada del día.", (m, a) => m.OnAnimalProbe(a)),
+            ("p4e_main_coop", "Construye un gallinero en la granja principal con gallinas y, opcionalmente, ids de más para el ataque animal: p4e_main_coop [exceso 0..50] [trim]", (m, a) => m.OnMainCoop(a)),
         };
 
         public void Register(ModContext ctx)
         {
             context = ctx;
+            instance = this;
             foreach (var command in Commands)
                 ctx.AddCommand(command.Name, command.Help, (_, args) => Run(command.Name, args, command.Handler));
+
+            // Solo con EnableTestCommands: hace determinista el evento forzado por farmEventOverride.
+            ctx.Patch(
+                "Utility.pickFarmEvent",
+                Name,
+                PatchCriticality.Experience,
+                AccessTools.Method(typeof(Utility), nameof(Utility.pickFarmEvent)),
+                prefix: new HarmonyMethod(typeof(FarmTestCommandsModule), nameof(Prefix_Utility_pickFarmEvent)));
 
             ctx.Helper.Events.GameLoop.SaveLoaded += (_, _) => RegisterChatCommands();
             ctx.Helper.Events.GameLoop.OneSecondUpdateTicked += OnOneSecondUpdateTicked;
             ctx.Helper.Events.Multiplayer.ModMessageReceived += OnModMessageReceived;
+        }
+
+        private static bool Prefix_Utility_pickFarmEvent(ref FarmEvent __result)
+        {
+            FarmTestCommandsModule? module = instance;
+            if (module?.context == null || !module.context.Config.EnableTestCommands || Game1.farmEventOverride == null)
+                return true;
+
+            __result = Game1.farmEventOverride;
+            Game1.farmEventOverride = null;
+            module.Say("[FarmTest] farmEventOverride aplicado directamente por el parche de laboratorio.", LogLevel.Trace);
+            return false;
         }
 
         private void OnOneSecondUpdateTicked(object? sender, OneSecondUpdateTickedEventArgs e)
@@ -160,6 +190,193 @@ namespace Pelican4Ever.Modules
                 Say($"[FarmTest] Error en {name}: {ex.Message}", LogLevel.Error);
                 context.Monitor.Log(ex.ToString(), LogLevel.Trace);
             }
+        }
+
+        private void OnForceFarmEvent(string[] args)
+        {
+            if (args.Length == 0 || !int.TryParse(args[0], out int behavior) || behavior is < 0 or > 5)
+            {
+                Say("Uso: p4e_force_farm_event <0..5> (0 cápsula, 1 meteorito, 2 ataque animal, 3 búho, 4 terremoto, 5 vendaval).", LogLevel.Warn);
+                return;
+            }
+
+            Game1.farmEventOverride = new SoundInTheNightEvent(behavior);
+            Done("p4e_force_farm_event", $"Próximo rollover: SoundInTheNightEvent({behavior}) forzado por farmEventOverride.");
+        }
+
+        /// <summary>Lista los ids de evento de una ubicación, opcionalmente filtrando por texto del guion.</summary>
+        private void OnListEvents(string[] args)
+        {
+            if (args.Length < 1)
+            {
+                Say("Uso: p4e_list_events <ubicacion> [texto]", LogLevel.Warn);
+                return;
+            }
+
+            string locationName = args[0];
+            string? filter = args.Length > 1 ? string.Join(" ", args.Skip(1)) : null;
+            Dictionary<string, string> events;
+            try
+            {
+                events = Game1.content.Load<Dictionary<string, string>>("Data/Events/" + locationName);
+            }
+            catch (Exception ex)
+            {
+                Say($"No se pudo leer Data/Events/{locationName}: {ex.Message}", LogLevel.Error);
+                return;
+            }
+
+            bool byId = filter != null && filter.All(char.IsDigit);
+            List<string> matches = events
+                .Where(pair => filter == null
+                    || (byId
+                        ? pair.Key.Split('/')[0] == filter
+                        : pair.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                .GroupBy(pair => pair.Key.Split('/')[0])
+                .Select(group =>
+                {
+                    string key = group.First().Key.Split('/')[0];
+                    if (filter == null)
+                        return key;
+                    string script = group.First().Value.Replace('\n', ' ').Replace('\r', ' ');
+                    return $"{key}[{(script.Length > 160 ? script[..160] : script)}]";
+                })
+                .Take(40)
+                .ToList();
+            Done(
+                "p4e_list_events",
+                $"{locationName}{(filter != null ? $" ['{filter}']" : string.Empty)}: {matches.Count}: {string.Join(", ", matches)}");
+        }
+
+        /// <summary>Inicia un evento vanilla concreto por id, saltándose precondiciones y la lista de vistos.</summary>
+        private void OnPlayEvent(string[] args)
+        {
+            if (args.Length < 1)
+            {
+                Say("Uso: p4e_play_event <eventId>", LogLevel.Warn);
+                return;
+            }
+
+            string eventId = args[0];
+            if (!Game1.PlayEvent(eventId, checkPreconditions: false, checkSeen: false))
+            {
+                Say($"El evento {eventId} no pudo iniciarse (¿no existe en ninguna ubicación?).", LogLevel.Warn);
+                return;
+            }
+
+            Done("p4e_play_event", $"Evento {eventId} iniciado sin precondiciones.");
+        }
+
+        private void OnAnimalProbe(string[] args)
+        {
+            Farm farm = Game1.getFarm();
+            Random random = Utility.CreateRandom(Game1.uniqueIDForThisGame, Game1.stats.DaysPlayed);
+            bool discard = random.NextBool();
+            int buildings = farm.buildings.Count;
+            var parts = new List<string>
+            {
+                $"dia={Game1.stats.DaysPlayed} edificios={buildings} descarte={discard}"
+            };
+
+            foreach (Building building in farm.buildings)
+            {
+                if (building.GetIndoors() is not AnimalHouse house)
+                    continue;
+
+                bool door = building.animalDoorOpen.Value;
+                bool overflow = house.animalsThatLiveHere.Count > house.animals.Length;
+                string roll = "-";
+                if (!door && overflow)
+                    roll = random.NextDouble().ToString("0.###");
+
+                parts.Add(
+                    $"{building.buildingType.Value}: puerta={door} vivos={house.animalsThatLiveHere.Count} animales={house.animals.Length} exceso={overflow} tirada={roll} umbral={(buildings > 0 ? 1.0 / buildings : 0.0):0.###}");
+            }
+
+            var targets = new List<int>();
+            for (int offset = 0; offset <= 365 && targets.Count < 3; offset++)
+            {
+                int day = (int)Game1.stats.DaysPlayed + offset;
+                Random scan = Utility.CreateRandom(Game1.uniqueIDForThisGame, day);
+                if (scan.NextBool())
+                    continue;
+
+                foreach (Building building in farm.buildings)
+                {
+                    if (building.GetIndoors() is AnimalHouse scanHouse
+                        && !building.animalDoorOpen.Value
+                        && scanHouse.animalsThatLiveHere.Count > scanHouse.animals.Length
+                        && scan.NextDouble() < 1.0 / buildings)
+                    {
+                        targets.Add(day);
+                        break;
+                    }
+                }
+            }
+
+            parts.Add("objetivos=" + string.Join(",", targets));
+            Done("p4e_animal_probe", string.Join(" | ", parts));
+        }
+
+        /// <summary>
+        /// Prepara el caso de ataque animal: gallinero en la granja principal con animales y,
+        /// si se pide, ids vivos de más para que <c>animalsThatLiveHere.Count &gt; animals.Length</c>.
+        /// </summary>
+        private void OnMainCoop(string[] args)
+        {
+            int overflow = 0;
+            bool trim = args.Any(arg => string.Equals(arg, "trim", StringComparison.OrdinalIgnoreCase));
+            string? countArg = args.FirstOrDefault(arg => int.TryParse(arg, out _));
+            if (countArg != null && (!int.TryParse(countArg, out overflow) || overflow is < 0 or > 50))
+            {
+                Say("Uso: p4e_main_coop [exceso 0..50] [trim]", LogLevel.Warn);
+                return;
+            }
+
+            Farm farm = Game1.getFarm();
+            Building? coop = farm.buildings.FirstOrDefault(b => b.buildingType.Value == "Coop");
+            if (coop == null)
+            {
+                coop = new Building("Coop", new Vector2(65f, 30f));
+                coop.parentLocationName.Value = farm.NameOrUniqueName;
+                farm.buildings.Add(coop);
+                coop.FinishConstruction(onGameStart: true);
+                coop.LoadFromBuildingData(coop.GetData(), forUpgrade: false, forConstruction: true);
+                coop.load();
+                coop.updateInteriorWarps();
+            }
+
+            if (coop.GetIndoors() is not AnimalHouse house)
+            {
+                Say("El gallinero no expone AnimalHouse.", LogLevel.Error);
+                return;
+            }
+
+            coop.animalDoorOpen.Value = false;
+
+            int trimmed = 0;
+            if (trim)
+            {
+                List<Building> removable = farm.buildings
+                    .Where(b => !ReferenceEquals(b, coop) && b.buildingType.Value != "Farmhouse")
+                    .ToList();
+                foreach (Building building in removable)
+                    farm.buildings.Remove(building);
+                trimmed = removable.Count;
+            }
+
+            if (house.animals.Length == 0)
+            {
+                house.adoptAnimal(new FarmAnimal("White Chicken", Game1.Multiplayer.getNewID(), Game1.MasterPlayer.UniqueMultiplayerID) { Name = "LabCluckA" });
+                house.adoptAnimal(new FarmAnimal("Brown Chicken", Game1.Multiplayer.getNewID(), Game1.MasterPlayer.UniqueMultiplayerID) { Name = "LabPeckB" });
+            }
+
+            for (int i = 0; i < overflow; i++)
+                house.animalsThatLiveHere.Add(Game1.Multiplayer.getNewID());
+
+            Done(
+                "p4e_main_coop",
+                $"Gallinero en ({coop.tileX},{coop.tileY}): {house.animalsThatLiveHere.Count} ids vivos, {house.animals.Length} animales; exceso {overflow}; edificios retirados {trimmed}, quedan {farm.buildings.Count}.");
         }
 
         private void Say(string message, LogLevel level)

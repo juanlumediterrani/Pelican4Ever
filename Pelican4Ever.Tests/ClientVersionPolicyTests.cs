@@ -209,6 +209,33 @@ namespace Pelican4Ever.Tests
             }
         }
 
+        [Fact]
+        public void HostOnlyFiles_MatchBetweenPolicyAndFloorScript()
+        {
+            // ADR-0012: el cálculo de release (scripts/calc_min_client_version.py) y la política en
+            // código deben clasificar igual los ficheros solo host; si divergen, el script exige
+            // subir el suelo por ficheros que el código ya considera inocuos (o al revés).
+            string repoRoot = FindRepoRoot();
+            string script = File.ReadAllText(Path.Combine(repoRoot, "scripts", "calc_min_client_version.py"));
+            string policy = File.ReadAllText(Path.Combine(repoRoot, "Pelican4Ever.Core", "Networking", "ClientVersionPolicy.cs"));
+
+            static System.Collections.Generic.SortedSet<string> Extract(string source, string startMarker, string endMarker)
+            {
+                int start = source.IndexOf(startMarker, StringComparison.Ordinal);
+                Assert.True(start >= 0, $"No se encontró '{startMarker}'.");
+                int end = source.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+                string block = source.Substring(start, end - start);
+                var set = new System.Collections.Generic.SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(block, "\"([^\"]+\\.cs)\""))
+                    set.Add(m.Groups[1].Value);
+                return set;
+            }
+
+            var fromScript = Extract(script, "HOST_ONLY_FILES = {", "}");
+            var fromPolicy = Extract(policy, "HashSet<string> HostOnlyFiles", "};");
+            Assert.Equal(fromPolicy, fromScript);
+        }
+
         private static string FindRepoRoot()
         {
             DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);

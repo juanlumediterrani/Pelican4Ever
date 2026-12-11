@@ -27,6 +27,7 @@ PROTOCOL_REV_RE = re.compile(r'ProtocolRevision\s*=\s*"([^"]+)"')
 HOST_ONLY_FILES = {
     "Pelican4Ever/PelicanApi.cs",
     "Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs",
+    "Pelican4Ever/Framework/PlayerStateFileWriter.cs",
     "Pelican4Ever/Framework/SystemdWatchdogService.cs",
     "Pelican4Ever/Modules/AdminApiModule.cs",
     "Pelican4Ever/Modules/AnnexReviewModule.cs",
@@ -40,6 +41,7 @@ HOST_ONLY_FILES = {
     "Pelican4Ever/Modules/PersistenceModule.cs",
     "Pelican4Ever/Modules/ProbationTelemetryModule.cs",
     "Pelican4Ever/Modules/RolloverLockModule.cs",
+    "Pelican4Ever/Modules/ShippingBinPersistenceModule.cs",
     "Pelican4Ever.Core/Networking/ClientModRequirements.cs",
     "Pelican4Ever.Core/Networking/ClientVersionPolicy.cs",
     "Pelican4Ever.Core/Networking/StalePeerContext.cs",

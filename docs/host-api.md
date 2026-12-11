@@ -464,9 +464,16 @@ Devuelve la instantánea atómica de salud del host (`HostHealthDto`), leída **
   "GameVersion": "1.6.15",
   "SmapiVersion": "4.5.2",
   "ModVersion": "0.4.9",
-  "UptimeSeconds": 3612.5
+  "UptimeSeconds": 3612.5,
+  "BlockingEventActive": false,
+  "ActiveMenuName": null,
+  "BlockingEpisode": null
 }
 ```
+
+`BlockingEventActive` incluye eventos de escena (`Game1.CurrentEvent`), el estado `eventUp` y el evento de granja cacheado en `Game1.farmEvent` (por ejemplo `SoundInTheNightEvent`), aunque este último no marque `eventUp`. `ActiveMenuName` es el tipo del menú abierto.
+
+`BlockingEpisode` (TASK-2705 / ADR-0017) publica el diagnóstico del episodio bloqueante: `Active`, `HostMode` (`Human` | `Agent` | `Headless`), `Source` (`CurrentEvent` | `FarmEvent` | `MenuOnly`), `WaitKind` (`PreMessageDelay`, `InputWait`, `MenuTransition`, `Animation`, `Fade`, `Saving`, `PlayerChoice`, `ExternalOwner`, `RenderLease`, `Rollover` o `Unknown`), `Capability` afectada (`Admission`, `Save`, `Rollover` o `HostControl`), `Status`, la variante nativa `NightEvent` (`Earthquake`, `Meteorite`, `StrangeCapsule`, `Owl`, `AnimalAttack`, `RaccoonStump` o `Unknown`), `Disposition` aplicada, `RuleId`, `SheetSource` (`Default` | `Configured` | `None`), `SheetError`, `TimeoutMs`, `ProgressAgeMs` desde el último progreso medido con reloj monotónico, `Attempts`, `AttemptIssued`, `Protected` y `Escalated`. Es `null` cuando no hay episodio activo. El modo efectivo se configura con `HostMode` en `config.json` (`auto`, `human`, `agent` o `headless`).
 
 ### `GET /api/v1/host/concurrency`
 

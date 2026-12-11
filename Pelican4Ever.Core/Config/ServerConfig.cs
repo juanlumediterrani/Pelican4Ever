@@ -370,6 +370,25 @@ namespace Pelican4Ever.Core.Config
         /// </summary>
         public int HostEventAutoResolveDelaySeconds { get; set; } = 5;
 
+        /// <summary>
+        /// Modo de anfitrión (ADR-0017): <c>auto</c> (por defecto), <c>human</c>, <c>agent</c> o <c>headless</c>.
+        /// <c>auto</c> conserva el comportamiento histórico: sin <see cref="AutoHostSaveName"/> es humano; con ella,
+        /// agente si <see cref="AgentHost"/> y headless si no. En <c>human</c> el guardia nunca decide; en
+        /// <c>agent</c> aplica acciones nativas acotadas; en <c>headless</c> decide la hoja de disposiciones.
+        /// </summary>
+        public string HostMode { get; set; } = HostModeResolver.Auto;
+
+        /// <summary>
+        /// Ruta de la hoja de disposiciones de eventos (ADR-0017). Vacía (por defecto) usa la hoja que envía el mod.
+        /// </summary>
+        public string EventDispositionSheetPath { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Ruta de la hoja de ejecución que rellena el mod (ADR-0017). Vacía (por defecto) usa
+        /// <c>event-dispositions.runtime.json</c> en <c>Constants.DataPath</c>; una ruta relativa se resuelve desde la carpeta del mod.
+        /// </summary>
+        public string EventDispositionRuntimePath { get; set; } = string.Empty;
+
         // ─────────────────────── Checkpoints intradía (Épica 11) ───────────────────────
 
         /// <summary>
@@ -599,6 +618,10 @@ namespace Pelican4Ever.Core.Config
                 errors.Add($"{nameof(RestartExitsProcess)} requiere {nameof(AutoHostSaveName)}: si no, el servidor relanzado se queda en la pantalla de título.");
             if (HostEventAutoResolveDelaySeconds is < 1 or > 120)
                 errors.Add($"{nameof(HostEventAutoResolveDelaySeconds)} debe estar entre 1 y 120 segundos. Valor: {HostEventAutoResolveDelaySeconds}.");
+            if (!HostModeResolver.TryParse(HostMode, out string normalizedHostMode))
+                errors.Add($"{nameof(HostMode)} debe ser 'auto', 'human', 'agent' o 'headless'. Valor: '{HostMode}'.");
+            else if (HostModeResolver.RequiresAutoHostSaveName(normalizedHostMode) && string.IsNullOrEmpty(AutoHostSaveName))
+                errors.Add($"{nameof(HostMode)} '{normalizedHostMode}' requiere {nameof(AutoHostSaveName)}: sin partida auto-cargada no hay anfitrión desatendido.");
 
             return errors;
         }
