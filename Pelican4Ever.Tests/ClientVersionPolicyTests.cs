@@ -171,7 +171,8 @@ namespace Pelican4Ever.Tests
         [Fact]
         public void ExtendedConcurrencyPolicy_MatchesV06FloorProtocolRevisionAndFileClassifications()
         {
-            Assert.Equal(new SemVer(0, 6, 0), ClientVersionPolicy.MinCompatibleClientVersion);
+            // 0.6.2: los mapas del anexo FourCorners y de la Granja Host cambian en el cliente (ver ClientVersionPolicy)
+            Assert.Equal(new SemVer(0, 6, 2), ClientVersionPolicy.MinCompatibleClientVersion);
             Assert.Equal("2", ClientVersionPolicy.ProtocolRevision);
 
             PathImpact metricsImpact = ClientVersionPolicy.EvaluatePathImpact("Pelican4Ever/Framework/ConcurrencyMetricsTracker.cs");

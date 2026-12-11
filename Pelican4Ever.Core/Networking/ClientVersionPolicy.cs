@@ -129,8 +129,14 @@ namespace Pelican4Ever.Core.Networking
         /// <see cref="SemVer"/> ignora el sufijo <c>-dev</c>, así que los clientes <c>0.6.0-dev</c> siguen entrando; los
         /// cambios posteriores que ven los clientes (mapa de la Granja Host, TASK-2802) son de aspecto más una casilla de valla.
         /// </para>
+        /// <para>
+        /// <b>Release v0.6.2 (base 0.6.1):</b> elevada a <c>0.6.2</c>. Cada cliente compone sus propios mapas en
+        /// <c>AssetRequested</c>: <c>MapCloneHelper.cs</c> cambia bordes, capas y conectividad del anexo <c>FourCorners</c>
+        /// (las colisiones del cliente salen de su mapa) y <c>HostFarmRetouches.cs</c> retoca la Granja Host. Un cliente
+        /// <c>0.6.1</c> caminaría sobre un anexo distinto al del host. <see cref="ProtocolRevision"/> no cambia.
+        /// </para>
         /// </summary>
-        public static readonly SemVer MinCompatibleClientVersion = new(0, 6, 0);
+        public static readonly SemVer MinCompatibleClientVersion = new(0, 6, 2);
 
         private static readonly HashSet<string> HostOnlyFiles = new(StringComparer.OrdinalIgnoreCase)
         {
