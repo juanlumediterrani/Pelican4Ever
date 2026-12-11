@@ -28,6 +28,8 @@
 
 **Escena de evento actual (Willy, FishShop).** Con el host en `FishShop` (verano, año 1) se reprodujo la escena de entrada de la tienda. El guardia avanzó las páginas informativas por la vía nativa y, al llegar a una pregunta del jugador, la clasificó como `PlayerChoice`, la protegió y dejó de actuar (`Protected = true`, `Escalated = true`, sin más intentos). La decisión no se respondió.
 
+**Centro Cívico (191393).** Inyectado con `p4e_play_event`: el guardia avanzó 6 páginas de diálogo en `CommunityCenter`, respetó las fases de fundido y diagnosticó un bloqueo transitorio sin forzar la salida del evento.
+
 ## 3. Evidencia del cierre del día
 
 - `rollover.completed` del día cerrado 29 → nuevo día 30, con `backupFileName = P4E2702Lab_449617596_20261210_203047_189`.

@@ -58,6 +58,7 @@ namespace Pelican4Ever.Modules
             ("p4e_skill", "Fija un nivel de habilidad: p4e_skill <jugador> <farming|fishing|foraging|mining|combat|luck> <0-10>", (m, a) => m.OnSkill(a)),
             ("p4e_farm_populate", "Puebla N residencias (16|32|64) con dueño, gallinero, cultivos y 2 anexos cada una para laboratorio.", (m, a) => m.OnPopulate(a)),
             ("p4e_force_farm_event", "Fuerza el evento de granja del próximo rollover: p4e_force_farm_event <0..5>. 0 cápsula, 1 meteorito, 2 ataque animal, 3 búho, 4 terremoto, 5 vendaval.", (m, a) => m.OnForceFarmEvent(a)),
+            ("p4e_list_events", "Lista ids de evento de una ubicación: p4e_list_events <ubicacion> [texto]", (m, a) => m.OnListEvents(a)),
             ("p4e_play_event", "Inicia un evento vanilla por id saltando precondiciones y eventsSeen: p4e_play_event <eventId>", (m, a) => m.OnPlayEvent(a)),
             ("p4e_animal_probe", "Diagnostica la selección del ataque animal: edificios, puerta, vivos, animales y tirada del día.", (m, a) => m.OnAnimalProbe(a)),
             ("p4e_main_coop", "Construye un gallinero en la granja principal con gallinas y, opcionalmente, ids de más para el ataque animal: p4e_main_coop [exceso 0..50] [trim]", (m, a) => m.OnMainCoop(a)),
@@ -201,6 +202,39 @@ namespace Pelican4Ever.Modules
 
             Game1.farmEventOverride = new SoundInTheNightEvent(behavior);
             Done("p4e_force_farm_event", $"Próximo rollover: SoundInTheNightEvent({behavior}) forzado por farmEventOverride.");
+        }
+
+        /// <summary>Lista los ids de evento de una ubicación, opcionalmente filtrando por texto del guion.</summary>
+        private void OnListEvents(string[] args)
+        {
+            if (args.Length < 1)
+            {
+                Say("Uso: p4e_list_events <ubicacion> [texto]", LogLevel.Warn);
+                return;
+            }
+
+            string locationName = args[0];
+            string? filter = args.Length > 1 ? string.Join(" ", args.Skip(1)) : null;
+            Dictionary<string, string> events;
+            try
+            {
+                events = Game1.content.Load<Dictionary<string, string>>("Data/Events/" + locationName);
+            }
+            catch (Exception ex)
+            {
+                Say($"No se pudo leer Data/Events/{locationName}: {ex.Message}", LogLevel.Error);
+                return;
+            }
+
+            List<string> matches = events
+                .Where(pair => filter == null || pair.Value.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .Select(pair => pair.Key.Split('/')[0])
+                .Distinct()
+                .Take(80)
+                .ToList();
+            Done(
+                "p4e_list_events",
+                $"{locationName}{(filter != null ? $" ['{filter}']" : string.Empty)}: {matches.Count}: {string.Join(", ", matches)}");
         }
 
         /// <summary>Inicia un evento vanilla concreto por id, saltándose precondiciones y la lista de vistos.</summary>
