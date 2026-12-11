@@ -100,6 +100,27 @@ namespace Pelican4Ever.Core.Server
         public HostEventDispositionRule? Find(HostEventFingerprint fingerprint)
             => Rules.FirstOrDefault(rule => rule.Match != null && rule.Match.Matches(fingerprint));
 
+        /// <summary>
+        /// Disposición efectiva para una huella (ADR-0017 §3.4): la de la primera regla que coincide
+        /// o, si ninguna coincide, <see cref="DefaultDisposition"/> (nunca destructiva; ante un valor
+        /// ilegible o destructivo se cae a <c>Protect</c>).
+        /// </summary>
+        public HostEventDisposition Resolve(HostEventFingerprint fingerprint, out HostEventDispositionRule? rule)
+        {
+            rule = Find(fingerprint);
+            if (rule != null)
+            {
+                return HostEventDispositionSheetParser.TryParseDisposition(rule.Disposition, out HostEventDisposition parsed)
+                    ? parsed
+                    : HostEventDisposition.Protect;
+            }
+
+            return HostEventDispositionSheetParser.TryParseDisposition(DefaultDisposition, out HostEventDisposition fallback)
+                && !HostEventDispositionSheetParser.IsDestructive(fallback)
+                    ? fallback
+                    : HostEventDisposition.Protect;
+        }
+
         public static HostEventDispositionSheet CreateDefault()
         {
             return new HostEventDispositionSheet

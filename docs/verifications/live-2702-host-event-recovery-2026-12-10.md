@@ -1,6 +1,6 @@
 # LIVE-2702 · Recuperación del host ante eventos nocturnos (2026-12-10)
 
-- **Backlog:** [`LIVE-2702`](../live-agent-tests-backlog.md#live-2702), `TASK-2702`, `TASK-2703`, `TASK-2705` a `TASK-2708`.
+- **Backlog:** [`LIVE-2702`](../../live-agent-tests-backlog.md#live-2702), `TASK-2702`, `TASK-2703`, `TASK-2705` a `TASK-2708`.
 - **ADR:** [ADR-0017](../adr/0017-host-event-disposition-modes.md).
 - **Entorno:** laboratorio aislado `/tmp/p4e-2702-lab`; Stardew Valley `1.6.15`, SMAPI `4.5.2`, Pelican 4Ever `0.6.0`; `Xvfb :98`; mods del laboratorio: solo `Pelican4Ever`, `ConsoleCommands` y `SaveBackup`.
 - **Partida:** copia de una partida dummy (`DummieC01_449617596`) renombrada a `P4E2702Lab_449617596`. La partida real del usuario no se abrió ni se modificó.

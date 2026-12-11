@@ -283,6 +283,19 @@ namespace Pelican4Ever.Core.Server
             if (input.IsDialogueQuestion && !IsKnownSafeDialogueQuestion(input.LastQuestionKey))
                 return HostEventGuardDecision.DoNothing;
 
+            // Invariante 7 (ADR-0017 §3.3): un diálogo en transición todavía no admite entrada.
+            if (input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox && input.IsDialogueTransitioning)
+                return HostEventGuardDecision.DoNothing;
+
+            // Invariante 8: durante AdvancingDay con peers conectados solo se admite confirmar
+            // el ShippingMenu, que es la espera nativa normal de un rollover con jugadores.
+            if (input.IsAdvancingDay
+                && input.HasConnectedPeers
+                && disposition != HostEventDisposition.ConfirmShipping)
+            {
+                return HostEventGuardDecision.DoNothing;
+            }
+
             int minDelayTicks = Math.Max(0, input.DelayTicks);
             if (input.HasActiveRenderLease && input.AgentHostEnabled)
             {
@@ -298,7 +311,9 @@ namespace Pelican4Ever.Core.Server
             return disposition switch
             {
                 HostEventDisposition.AdvanceDialogue
-                    when input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox && !input.IsDialogueQuestion
+                    when input.ActiveMenuKind == HostBlockingMenuKind.DialogueBox
+                         && !input.IsDialogueQuestion
+                         && (input.DialogueSafetyTimer <= 0 || input.StuckTicks >= minDelayTicks + 60)
                     => new HostEventGuardDecision(HostEventGuardActionKind.AdvanceDialogue),
 
                 HostEventDisposition.AnswerKnownSafeQuestion
@@ -306,6 +321,7 @@ namespace Pelican4Ever.Core.Server
                          && input.IsDialogueQuestion
                          && input.ResponseKeys.Count > 0
                          && IsKnownSafeDialogueQuestion(input.LastQuestionKey)
+                         && ChooseDialogueResponseIndex(input.LastQuestionKey, input.ResponseKeys) >= 0
                     => new HostEventGuardDecision(
                         HostEventGuardActionKind.AnswerDialogueQuestion,
                         ChooseDialogueResponseIndex(input.LastQuestionKey, input.ResponseKeys)),

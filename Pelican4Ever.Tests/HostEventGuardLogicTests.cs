@@ -518,6 +518,71 @@ public class HostEventGuardLogicTests
     }
 
     [Fact]
+    public void SheetDisposition_ProtectsDialogueNotReadyForInput_ADR0017Invariant7()
+    {
+        HostEventGuardInput Dialogue(bool transitioning, int safetyTimer, int stuck) => new()
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+            IsDialogueTransitioning = transitioning, DialogueSafetyTimer = safetyTimer,
+            StuckTicks = stuck, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        };
+
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(Dialogue(true, 0, 300), HostEventDisposition.AdvanceDialogue).Action);
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(Dialogue(false, 500, 300), HostEventDisposition.AdvanceDialogue).Action);
+        Assert.Equal(HostEventGuardActionKind.AdvanceDialogue,
+            HostEventGuardLogic.DecideWithDisposition(Dialogue(false, 500, 360), HostEventDisposition.AdvanceDialogue).Action);
+        Assert.Equal(HostEventGuardActionKind.AdvanceDialogue,
+            HostEventGuardLogic.DecideWithDisposition(Dialogue(false, 0, 300), HostEventDisposition.AdvanceDialogue).Action);
+
+        var petTransitioning = new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            ActiveMenuKind = HostBlockingMenuKind.DialogueBox, IsDialogueTransitioning = true,
+            IsDialogueQuestion = true, LastQuestionKey = "pet", ResponseKeys = new[] { "Yes", "No" },
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        };
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(petTransitioning, HostEventDisposition.AnswerKnownSafeQuestion).Action);
+    }
+
+    [Fact]
+    public void SheetDisposition_AdvancingDayWithPeers_OnlyConfirmsShipping_ADR0017Invariant8()
+    {
+        var dialogue = new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true, IsAdvancingDay = true, HasConnectedPeers = true,
+            ActiveMenuKind = HostBlockingMenuKind.DialogueBox,
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        };
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(dialogue, HostEventDisposition.AdvanceDialogue).Action);
+
+        var letter = new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true, IsAdvancingDay = true, HasConnectedPeers = true,
+            ActiveMenuKind = HostBlockingMenuKind.LetterViewerMenu,
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        };
+        Assert.Equal(HostEventGuardActionKind.None,
+            HostEventGuardLogic.DecideWithDisposition(letter, HostEventDisposition.DismissLetter).Action);
+
+        var shipping = new HostEventGuardInput
+        {
+            IsMainPlayer = true, IsWorldReady = true, IsUnattendedHost = true, AutoResolveEnabled = true,
+            IsRolloverBusy = true, IsAdvancingDay = true, HasConnectedPeers = true,
+            ActiveMenuKind = HostBlockingMenuKind.ShippingMenu, CanShippingMenuReceiveInput = true,
+            StuckTicks = 300, DelayTicks = 300, HardEventTimeoutTicks = 1200
+        };
+        Assert.Equal(HostEventGuardActionKind.ConfirmShippingMenu,
+            HostEventGuardLogic.DecideWithDisposition(shipping, HostEventDisposition.ConfirmShipping).Action);
+    }
+
+    [Fact]
     public void SheetDisposition_AnswersOnlyKnownSafeQuestions_ADR0017()
     {
         var pet = new HostEventGuardInput

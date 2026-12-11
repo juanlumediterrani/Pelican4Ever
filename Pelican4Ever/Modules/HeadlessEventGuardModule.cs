@@ -53,6 +53,7 @@ namespace Pelican4Ever.Modules
 
         private ModContext? context;
         private HostEventDispositionSheet? dispositionSheet;
+        private bool sheetReloadPending;
         private HostMode hostMode = HostMode.Human;
         private string runtimeSheetPath = string.Empty;
         private string lastRuntimeStatusKey = string.Empty;
@@ -89,6 +90,14 @@ namespace Pelican4Ever.Modules
             };
             ctx.Helper.Events.GameLoop.DayStarted += (_, _) =>
             {
+                // ADR-0017 §3.1: la hoja nunca cambia a mitad de un episodio; si hay uno
+                // abierto, la recarga se aplaza hasta que el host se recupere.
+                if (episodeSnapshot != null)
+                {
+                    sheetReloadPending = true;
+                    return;
+                }
+
                 ReloadHostMode();
                 ReloadDispositionSheet();
             };
@@ -105,6 +114,7 @@ namespace Pelican4Ever.Modules
             blockingEventSnapshot = false;
             activeMenuNameSnapshot = null;
             episodeSnapshot = null;
+            sheetReloadPending = false;
             episodeTracker.Reset();
         }
 
@@ -255,6 +265,12 @@ namespace Pelican4Ever.Modules
             {
                 HandleRecovery(nowMs);
                 episodeSnapshot = null;
+                if (sheetReloadPending)
+                {
+                    sheetReloadPending = false;
+                    ReloadHostMode();
+                    ReloadDispositionSheet();
+                }
                 stuckTicks = 0;
                 cooldownTicks = 0;
                 escalationLogged = false;
@@ -266,12 +282,10 @@ namespace Pelican4Ever.Modules
 
             TickState state = BuildObservation(menu, menuKind, farmEvent, hasCurrentEvent, isEventUp, nowMs);
 
-            HostEventDispositionRule? rule = hostMode == HostMode.Headless && dispositionSheet != null
-                ? dispositionSheet.Find(state.Fingerprint)
-                : null;
-            HostEventDisposition disposition = HostEventDisposition.Protect;
-            if (rule != null && HostEventDispositionSheetParser.TryParseDisposition(rule.Disposition, out HostEventDisposition parsed))
-                disposition = parsed;
+            HostEventDispositionRule? rule = null;
+            HostEventDisposition disposition = hostMode == HostMode.Headless && dispositionSheet != null
+                ? dispositionSheet.Resolve(state.Fingerprint, out rule)
+                : HostEventDisposition.Protect;
 
             int baseDelayMs = Math.Max(1, context.Config.HostEventAutoResolveDelaySeconds) * 1000;
             int delayMs = rule != null && rule.TimeoutMs > 0 ? rule.TimeoutMs : baseDelayMs;
@@ -407,19 +421,20 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
-            if (hostMode == HostMode.Headless && rule != null)
+            if (hostMode == HostMode.Headless)
             {
+                string appliedRuleId = rule?.Id ?? "DefaultDisposition";
                 AdminApiModule.EventLog.Append(
                     HostEventTypes.HostEventDispositionApplied,
                     Game1.Date?.TotalDays ?? 0,
                     Game1.timeOfDay,
-                    $"Hoja aplicó '{rule.Id}': {disposition}{(usedTimeout ? " (OnTimeout)" : string.Empty)}.",
+                    $"Hoja aplicó '{appliedRuleId}': {disposition}{(usedTimeout ? " (OnTimeout)" : string.Empty)}.",
                     new Dictionary<string, object?>
                     {
-                        ["ruleId"] = rule.Id,
+                        ["ruleId"] = rule?.Id ?? string.Empty,
                         ["disposition"] = disposition.ToString(),
                         ["usedTimeout"] = usedTimeout,
-                        ["capability"] = rule.Capability
+                        ["capability"] = rule?.Capability ?? string.Empty
                     });
             }
 
@@ -712,14 +727,14 @@ namespace Pelican4Ever.Modules
             if (created && ruleId.Length == 0 && context != null)
             {
                 context.Monitor.Log(
-                    $"[HeadlessEventGuard] Episodio sin regla en la hoja ({entry.EventType}/{entry.NightEvent}/{entry.MenuKind}); se registra como Protect.",
+                    $"[HeadlessEventGuard] Episodio sin regla en la hoja ({entry.EventType}/{entry.NightEvent}/{entry.MenuKind}); se aplica DefaultDisposition={disposition}.",
                     LogLevel.Info);
                 AdminApiModule.EventLog.Append(
                     HostEventTypes.HostEventSheetUnmatched,
                     Game1.Date?.TotalDays ?? 0,
                     Game1.timeOfDay,
                     $"Episodio sin regla en la hoja: {entry.EventType}/{entry.NightEvent}/{entry.MenuKind}.",
-                    new Dictionary<string, object?> { ["key"] = key });
+                    new Dictionary<string, object?> { ["key"] = key, ["disposition"] = disposition.ToString() });
             }
 
             TryWriteRuntimeSheet();

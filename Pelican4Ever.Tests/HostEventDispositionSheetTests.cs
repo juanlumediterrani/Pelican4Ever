@@ -272,4 +272,39 @@ public class HostEventDispositionSheetTests
         Assert.NotNull(result.Sheet!.Find(new HostEventFingerprint { QuestionKey = "PET", IsQuestion = true }));
         Assert.Null(result.Sheet.Find(new HostEventFingerprint { QuestionKey = "cave", IsQuestion = true }));
     }
+
+    [Fact]
+    public void Resolve_UsesMatchingRuleOrDefaultDisposition_ADR0017()
+    {
+        const string json = """
+        {
+          "FormatVersion": 1,
+          "DefaultDisposition": "AdvanceDialogue",
+          "Rules": [
+            { "Id": "quake", "Match": { "NightEvent": "Earthquake" }, "Disposition": "ConfirmNativeNotice" }
+          ]
+        }
+        """;
+        HostEventDispositionSheet sheet = HostEventDispositionSheetParser.Parse(json, "test").Sheet!;
+
+        Assert.Equal(HostEventDisposition.ConfirmNativeNotice, sheet.Resolve(Earthquake(), out HostEventDispositionRule? rule));
+        Assert.Equal("quake", rule!.Id);
+
+        var unmatched = new HostEventFingerprint { Source = HostEpisodeSource.MenuOnly, MenuKind = HostBlockingMenuKind.DialogueBox };
+        Assert.Equal(HostEventDisposition.AdvanceDialogue, sheet.Resolve(unmatched, out HostEventDispositionRule? none));
+        Assert.Null(none);
+    }
+
+    [Fact]
+    public void Resolve_FallsBackToProtect_WhenDefaultIsMissingOrDestructive_ADR0017()
+    {
+        var unmatched = new HostEventFingerprint { Source = HostEpisodeSource.MenuOnly };
+
+        HostEventDispositionSheet defaults = HostEventDispositionSheetParser.Parse(
+            HostEventDispositionSheetParser.DefaultJson, "default").Sheet!;
+        Assert.Equal(HostEventDisposition.Protect, defaults.Resolve(unmatched, out _));
+
+        var forged = new HostEventDispositionSheet { DefaultDisposition = nameof(HostEventDisposition.ForceExitEvent) };
+        Assert.Equal(HostEventDisposition.Protect, forged.Resolve(unmatched, out _));
+    }
 }

@@ -53,9 +53,9 @@ En los tres modos, una decisión de jugador pendiente, un diálogo de otro mod, 
 
 #### 3.1 Ficheros y carga
 
-- Nombre por defecto de la hoja del operador: `event-dispositions.json` en la carpeta de datos del mod, configurable con `EventDispositionSheetPath`. Las rutas relativas se resuelven desde la carpeta del mod, nunca desde el directorio de proceso.
-- Si no hay hoja configurada se usa la hoja por defecto que envía el mod: `event-dispositions.default.json`.
-- La hoja se lee al arrancar el mod y se vuelve a leer en `SaveLoaded` y `DayStarted`. **Nunca** se recarga a mitad de un episodio: un evento no puede ser respondido por una hoja que cambió bajo sus pies.
+- La hoja del operador se declara con `EventDispositionSheetPath`; no hay nombre implícito que se busque en disco. Las rutas relativas se resuelven desde la carpeta del mod, nunca desde el directorio de proceso.
+- Si `EventDispositionSheetPath` está vacío se usa la hoja por defecto que va compilada en el mod. Como referencia para el operador, el mod deja una copia de solo lectura en `event-dispositions.default.json` dentro de la carpeta de datos de SMAPI (`Constants.DataPath`); editar esa copia no cambia nada: para personalizar, se copia a otra ruta y se apunta `EventDispositionSheetPath` a ella.
+- La hoja se lee al arrancar el mod y se vuelve a leer en `SaveLoaded` y `DayStarted`. **Nunca** se recarga a mitad de un episodio: un evento no puede ser respondido por una hoja que cambió bajo sus pies. Si `DayStarted` llega con un episodio abierto, la recarga se aplaza hasta que el host se recupera.
 - Hoja configurada ausente, ilegible, con `FormatVersion` desconocida o con una regla inválida → **fail-closed**: no se usa la hoja por defecto en silencio; todo episodio queda en `Protect` con diagnóstico `host.event.sheet.invalid`.
 - La hoja de ejecución (`event-dispositions.runtime.json`) se escribe de forma atómica y no se lee para decidir.
 
@@ -85,7 +85,7 @@ En los tres modos, una decisión de jugador pendiente, un diálogo de otro mod, 
 ```
 
 - `FormatVersion`: obligatorio, entero, valor soportado `1`.
-- `DefaultDisposition`: opcional; por defecto `Protect`. Solo admite disposiciones no destructivas.
+- `DefaultDisposition`: opcional; por defecto `Protect`. Solo admite disposiciones no destructivas. Se aplica a todo episodio que no coincide con ninguna regla (§3.4), siempre sujeto a los invariantes duros.
 - `Rules[]`: ordenadas; **gana la primera regla que coincide**. El cargador rechaza `Id` duplicados, reglas sin ningún campo de `Match` y disposiciones desconocidas.
 - `Match` admite: `Source` (`CurrentEvent`, `FarmEvent`, `MenuOnly`), `EventType`, `EventId`, `NightEvent` (`StrangeCapsule`, `Meteorite`, `AnimalAttack`, `Owl`, `Earthquake`, `RaccoonStump`, `Unknown`), `MenuKind`, `QuestionKey`, `IsQuestion`, `Owner` (`Host`, `ExternalMod`, `Relay`) y `Festival`.
 - Disposiciones no destructivas: `Protect`, `AdvanceDialogue`, `AnswerKnownSafeQuestion`, `ConfirmNativeNotice`, `ConfirmShipping`, `CancelConfirmation`, `DismissLetter`, `SkipEvent`.
@@ -102,8 +102,8 @@ Antes de aplicar cualquier regla se comprueban, en este orden:
 4. Pregunta de diálogo con consecuencias → `Protect`. Solo se responde con `AnswerKnownSafeQuestion` si la pregunta está verificada como segura (adopción de mascota, que se rechaza); no existe en v1 una disposición para elegir una opción arbitraria.
 5. `NamingMenu` → `Protect`.
 6. Préstamo de render activo sin la autorización de `TASK-2701` → `Protect`.
-7. El aviso todavía no está listo para entrada (espera nativa de 7 o 14 s, transición, `safetyTimer`) → `Protect` hasta que lo esté.
-8. Durante `AdvancingDay`, si hay peers conectados → `Protect`.
+7. El aviso todavía no está listo para entrada (espera nativa de 7 o 14 s, transición, `safetyTimer`) → `Protect` hasta que lo esté. Se aplica a toda disposición sobre `DialogueBox` (`AdvanceDialogue`, `AnswerKnownSafeQuestion`, `ConfirmNativeNotice`); para `AdvanceDialogue` el `safetyTimer` pendiente deja de bloquear 60 ticks después del plazo, igual que en `agent`.
+8. Durante `AdvancingDay`, si hay peers conectados → `Protect`, salvo `ConfirmShipping`: el `ShippingMenu` es la espera nativa normal de un rollover con jugadores conectados.
 9. Ya se emitió una acción en este estado de espera → no se repite hasta observar progreso.
 
 #### 3.4 Relleno automático
@@ -112,7 +112,7 @@ Cuando aparece un episodio bloqueante:
 
 1. Se calcula su huella (misma identidad nativa que `HostEpisodeTracker`: fuente, tipo, id, variante nocturna, menú y fase).
 2. Se busca la primera regla que coincide en la hoja efectiva.
-3. Si no hay regla, se aplica `DefaultDisposition` (`Protect`) y se escribe/actualiza una entrada en la hoja de ejecución con la huella, la fecha, el último progreso, el diagnóstico y `Disposition: "Protect"`.
+3. Si no hay regla, se aplica `DefaultDisposition` (`Protect` salvo que la hoja declare otra no destructiva) y se escribe/actualiza una entrada en la hoja de ejecución con la huella, la fecha, el último progreso, el diagnóstico y la disposición aplicada, con `RuleId` vacío y `host.event.sheet.unmatched`.
 4. Si hay regla, se escribe igualmente la entrada con la regla aplicada y su resultado (`applied`, `protected`, `timeout` o `recovered`).
 
 La hoja de ejecución se conserva como evidencia para que el operador pueda promover una entrada a la hoja configurada. **No se promueve sola**: una política que se autoescribe podría acabar desbloqueando algo que nadie revisó.
@@ -178,7 +178,11 @@ En cada tick del hilo del juego:
 - `HostMode = auto` reproduce la configuración actual: humano → `human`; `AgentHost` → `agent`; desatendido sin agente → `headless`.
 - La hoja por defecto reproduce las acciones seguras que hoy ejecuta el guardia para los casos conocidos. Cualquier diferencia de comportamiento en `headless` se documenta en [`docs/host-api.md`](../../docs/host-api.md) al implementar.
 - `AgentHost` no se elimina: sigue gobernando el préstamo de render y el control del agente.
-- Los cambios son solo del host (`HostOnlyFiles` / `HostOnlyPrefixes`); no alteran el protocolo de red ni el suelo `MinCompatibleClientVersion`.
+- Los cambios son solo del host (`HostOnlyFiles` / `HostOnlyPrefixes`); no alteran el protocolo de red ni el suelo `MinCompatibleClientVersion`. Tres ficheros de módulos compartidos se tocaron sin efecto en el cliente y quedan auditados como exención (`--audit-safe`, [ADR-0012](0012-client-version-compatibility-and-branching.md)): `Pelican4Ever.Core/Config/ServerConfig.cs` (campos y validación que solo lee el host), `Pelican4Ever/Modules/DailyRolloverModule.cs` (propiedad de lectura `IsAdvancingDay`) y `Pelican4Ever/Modules/FarmTestCommandsModule.cs` (comandos de laboratorio y prefijo de `Utility.pickFarmEvent`, inertes sin `EnableTestCommands`). La release que incluya este ADR calcula el suelo con:
+
+  ```bash
+  python3 scripts/calc_min_client_version.py --audit-safe Pelican4Ever.Core/Config/ServerConfig.cs --audit-safe Pelican4Ever/Modules/DailyRolloverModule.cs --audit-safe Pelican4Ever/Modules/FarmTestCommandsModule.cs --check
+  ```
 - No se añade ninguna ruta REST nueva: solo campos de `/health`.
 
 ## Alternativas consideradas
