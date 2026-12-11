@@ -2859,6 +2859,7 @@ El terremoto tiene una incidencia confirmada en Pelican4Ever. Para los demás ca
   * **Dependencias:** `TASK-2801`.
   * **Descripción:** Elegir entre carga directa del TMX retocado o parche diferencial sobre el mapa generado ([`mapas-tmx-paralelos.md`](docs/mapas-tmx-paralelos.md) §6); si cambia la generación de mapas de [ADR-0005](docs/adr/0005-host-plaza-and-bridge-maps.md) / [ADR-0009](docs/adr/0009-annex-vanilla-composition.md), redactar un ADR `0014+`.
   * **Resolución (2026-12-10):** ninguna de las dos. Los TMX no se cargan: cada retoque definitivo se traslada al generador como lista de casillas y se verifica re-exportando (§6). Primer caso: los 22 retoques de la Granja Host (`HostFarmRetouches`), con paridad exacta casilla a casilla con `Pelican4Ever_HostFarm.tmx`. No cambia la decisión de ADR-0005, así que no hace falta ADR nuevo.
+  * **Seguimiento (2026-12-11):** el retoque `Pelican4Ever_HostFarmESTAJODER.tmx` añade la copa del árbol junto al portal noreste (6 casillas `Front`, x 61–62, y 0–2), ahora en `HostFarmRetouches.NorthEast`. Comparado casilla a casilla, ese fichero no tiene más diferencias con el mapa generado: la casilla de la puerta oeste y las sombras del portal noroeste ya estaban horneadas en `dc2a80a`. Re-exportar da `0` diferencias de casillas y propiedades contra el TMX retocado.
 
 ---
 

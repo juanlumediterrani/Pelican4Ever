@@ -36,6 +36,20 @@ namespace Pelican4Ever.Core.World
             new("Back", 20, 8, 562),
         };
 
+        /// <summary>
+        /// Copa del árbol junto al portal noreste (x 61–62, y 0–2), retocada en Tiled el 2026-12-11
+        /// (<c>Pelican4Ever_HostFarmESTAJODER.tmx</c>): la copa se desplaza una columna y se completa en x 62.
+        /// </summary>
+        public static IReadOnlyList<HostFarmRetouch> NorthEast { get; } = new HostFarmRetouch[]
+        {
+            new("Front", 61, 0, 45),
+            new("Front", 62, 0, 46),
+            new("Front", 61, 1, 70),
+            new("Front", 62, 1, 71),
+            new("Front", 61, 2, 95),
+            new("Front", 62, 2, 96),
+        };
+
         /// <summary>Remate del paso oeste hacia los puentes; solo se aplica si el paso existe.</summary>
         public static IReadOnlyList<HostFarmRetouch> WestPassage { get; } = new HostFarmRetouch[]
         {
@@ -50,6 +64,12 @@ namespace Pelican4Ever.Core.World
 
         /// <summary>Retoques que corresponden al mapa según haya o no paso oeste.</summary>
         public static IEnumerable<HostFarmRetouch> For(bool westPassageActive) =>
-            westPassageActive ? NorthWest.Concat(WestPassage) : NorthWest;
+            westPassageActive ? Always.Concat(WestPassage) : Always;
+
+        /// <summary>Retoques que se aplican siempre, haya o no paso oeste.</summary>
+        public static IEnumerable<HostFarmRetouch> Always => NorthWest.Concat(NorthEast);
+
+        /// <summary>Todos los retoques de la Granja Host.</summary>
+        public static IEnumerable<HostFarmRetouch> All => Always.Concat(WestPassage);
     }
 }
