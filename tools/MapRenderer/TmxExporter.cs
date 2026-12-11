@@ -65,9 +65,11 @@ public static class TmxExporter
         List<DoorModel> doors = LoadDoors(repoRoot);
         Console.WriteLine($"Puertas válidas en doors.json: {doors.Count}");
 
-        var maps = new List<(string FileStem, Func<Map> Build)>
+        // Cada entrada es un mapa del juego. Los que comparten dibujo se exportan una sola vez (ver DesignKey);
+        // DesignStem da nombre al fichero del grupo cuando no basta el del primer mapa (variantes de puente).
+        var maps = new List<(string FileStem, Func<Map> Build, string? DesignStem)>
         {
-            ("Pelican4Ever_HostFarm", () => FarmSlotModule.ComposeHostFarmMap(content.LoadMap("Maps/Farm"), content.LoadMap("Maps/Town"), doors, slots)),
+            ("Pelican4Ever_HostFarm", () => FarmSlotModule.ComposeHostFarmMap(content.LoadMap("Maps/Farm"), content.LoadMap("Maps/Town"), doors, slots), null),
         };
 
         if (slots > HostPlazaLayout.BaseFarmSlotCount)
@@ -77,13 +79,14 @@ public static class TmxExporter
                 Map town = content.LoadMap("Maps/Town");
                 MapCloneHelper.CarveTownEastGates(town);
                 return town;
-            }));
+            }, null));
         }
 
         foreach (PlazaLocation loc in HostPlazaLayout.Chain(slots).Where(l => HostPlazaLayout.TryParseBridgeNumber(l.Name, out _)))
         {
             PlazaLocation bridge = loc;
-            maps.Add((bridge.Name, () => FarmSlotModule.ComposeBridgeMap(content.LoadMap("Maps/BusStop"), content.LoadMap("Maps/Town"), bridge, doors)));
+            string variant = bridge.West == null ? "OesteSellado" : bridge.East == null ? "EsteSellado" : "Abierto";
+            maps.Add((bridge.Name, () => FarmSlotModule.ComposeBridgeMap(content.LoadMap("Maps/BusStop"), content.LoadMap("Maps/Town"), bridge, doors), $"{HostPlazaLayout.BridgePrefix}{variant}"));
         }
 
         foreach (AnnexTemplate template in AnnexTemplateCatalog.Templates.Values)
@@ -93,7 +96,7 @@ public static class TmxExporter
                 AnnexTemplate t = template;
                 AnnexSide s = side;
                 string stem = t.GetMapAssetForSide(s).Split('/').Last();
-                maps.Add((stem, () => MapCloneHelper.CreateAnnexMap(content.LoadMap(t.SourceVanillaMap), t, s, asset => content.LoadMap(asset))));
+                maps.Add((stem, () => MapCloneHelper.CreateAnnexMap(content.LoadMap(t.SourceVanillaMap), t, s, asset => content.LoadMap(asset)), null));
             }
         }
 
@@ -105,11 +108,45 @@ public static class TmxExporter
         int written = 0;
         int protectedCount = 0;
 
-        foreach ((string stem, Func<Map> build) in maps)
+        // Agrupar por dibujo: los mapas del juego que solo difieren en warps, nombre o la acción de vagoneta
+        // (que el generador pone en cada instancia) comparten un único TMX editable.
+        var designs = new List<(string Stem, Map Map, List<string> Members)>();
+        var designByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((string mapName, Func<Map> build, string? designStem) in maps)
         {
             try
             {
-                Map map = build();
+                Map built = build();
+                string key = DesignKey(built);
+                if (designByKey.TryGetValue(key, out int index))
+                {
+                    designs[index].Members.Add(mapName);
+                    continue;
+                }
+
+                string stem = designStem ?? mapName;
+                if (designs.Any(d => d.Stem == stem))
+                    stem = $"{stem}_{designs.Count(d => d.Stem.StartsWith(stem, StringComparison.Ordinal)) + 1}";
+                designByKey[key] = designs.Count;
+                designs.Add((stem, built, new List<string> { mapName }));
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Console.WriteLine($"[FALLO] {mapName}: {ex}");
+            }
+        }
+
+        Console.WriteLine($"{maps.Count} mapas del juego -> {designs.Count} dibujos distintos.");
+        var producedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var designMembers = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+
+        foreach ((string stem, Map map, List<string> members) in designs)
+        {
+            producedFiles.Add(stem + ".tmx");
+            designMembers[stem + ".tmx"] = members;
+            try
+            {
                 map.Id = stem;
 
                 foreach (TileSheet sheet in map.TileSheets)
@@ -166,7 +203,8 @@ public static class TmxExporter
                     if (File.Exists(generatedCopy))
                         File.Delete(generatedCopy);
                     written++;
-                    Console.WriteLine($"[OK] {stem}.tmx ({map.Layers[0].LayerWidth}×{map.Layers[0].LayerHeight}, {map.Layers.Count} capas, {map.TileSheets.Count} tilesets)");
+                    string usedBy = members.Count == 1 && members[0] == stem ? string.Empty : $" <- {string.Join(", ", members)}";
+                    Console.WriteLine($"[OK] {stem}.tmx ({map.Layers[0].LayerWidth}×{map.Layers[0].LayerHeight}, {map.Layers.Count} capas, {map.TileSheets.Count} tilesets){usedBy}");
                 }
 
                 manifestFiles[stem + ".tmx"] = newSha;
@@ -196,8 +234,29 @@ public static class TmxExporter
             }
         }
 
-        WriteManifest(outDir, slots, manifestFiles, knownLimitations);
-        Console.WriteLine($"Hecho: {written} TMX escritos, {protectedCount} retocados protegidos, {tileSheetAssets.Count} tilesets, {failures} fallos.");
+        // Retirar los TMX de exportaciones anteriores que ya no corresponden a ningún dibujo,
+        // salvo que estén retocados a mano (su hash no coincide con el registrado).
+        foreach (string old in manifestFiles.Keys.Where(f => !producedFiles.Contains(f)).ToList())
+        {
+            string oldPath = Path.Combine(outDir, old);
+            if (!File.Exists(oldPath))
+            {
+                manifestFiles.Remove(old);
+            }
+            else if (Sha256(oldPath) == manifestFiles[old])
+            {
+                File.Delete(oldPath);
+                manifestFiles.Remove(old);
+                Console.WriteLine($"[RETIRADO] {old} (ya no es un dibujo propio)");
+            }
+            else
+            {
+                Console.WriteLine($"[AVISO] {old} ya no corresponde a ningún dibujo, pero está retocado a mano: se conserva.");
+            }
+        }
+
+        WriteManifest(outDir, slots, manifestFiles, knownLimitations, designMembers);
+        Console.WriteLine($"Hecho: {designs.Count} dibujos, {written} TMX escritos, {protectedCount} retocados protegidos, {tileSheetAssets.Count} tilesets, {failures} fallos.");
         return failures == 0 ? 0 : 1;
     }
 
@@ -218,6 +277,55 @@ public static class TmxExporter
             if (property.Type == "bool")
                 property.StringValue = property.StringValue.ToLowerInvariant();
         }
+    }
+
+    /// <summary>
+    /// Huella del dibujo de un mapa: tilesets, capas y casillas con sus propiedades. Excluye lo que el generador
+    /// pone por instancia y no se dibuja: <c>Warp</c>, nombre/descripción y el destino de <c>MinecartTransport</c>.
+    /// </summary>
+    private static string DesignKey(Map map)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (KeyValuePair<string, PropertyValue> kv in map.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (kv.Key is not ("Warp" or "@Description"))
+                sb.Append("M|").Append(kv.Key).Append('=').Append(kv.Value.ToString()).Append('\n');
+        }
+
+        foreach (TileSheet sheet in map.TileSheets)
+            sb.Append("S|").Append(sheet.Id).Append('|').Append(sheet.ImageSource).Append('|').Append(sheet.SheetSize).Append('\n');
+
+        foreach (Layer layer in map.Layers)
+        {
+            sb.Append("L|").Append(layer.Id).Append('|').Append(layer.LayerSize).Append('|').Append(layer.Visible).Append('\n');
+            for (int y = 0; y < layer.LayerHeight; y++)
+            {
+                for (int x = 0; x < layer.LayerWidth; x++)
+                {
+                    Tile? tile = layer.Tiles[x, y];
+                    if (tile == null)
+                    {
+                        sb.Append('.');
+                        continue;
+                    }
+
+                    sb.Append(tile is AnimatedTile anim
+                        ? $"A{anim.TileSheet.Id}:{string.Join("/", anim.TileFrames.Select(f => f.TileIndex))}@{anim.FrameInterval}"
+                        : $"T{tile.TileSheet.Id}:{tile.TileIndex}:{tile.BlendMode}");
+                    foreach (KeyValuePair<string, PropertyValue> kv in tile.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    {
+                        string value = kv.Value.ToString();
+                        if (kv.Key == "Action" && value.StartsWith("MinecartTransport", StringComparison.Ordinal))
+                            value = "MinecartTransport";
+                        sb.Append('{').Append(kv.Key).Append('=').Append(value).Append('}');
+                    }
+
+                    sb.Append(',');
+                }
+            }
+        }
+
+        return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
     private static string FindRepoRoot()
@@ -274,8 +382,12 @@ public static class TmxExporter
         return files;
     }
 
-    private static void WriteManifest(string outDir, int slots, Dictionary<string, string> files, SortedDictionary<string, List<string>> knownLimitations)
+    private static void WriteManifest(string outDir, int slots, Dictionary<string, string> files, SortedDictionary<string, List<string>> knownLimitations, SortedDictionary<string, List<string>> designMembers)
     {
+        var designsObj = new JsonObject();
+        foreach ((string name, List<string> members) in designMembers)
+            designsObj[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+
         var limitsObj = new JsonObject();
         foreach ((string name, List<string> cells) in knownLimitations)
             limitsObj[name] = new JsonArray(cells.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
@@ -291,6 +403,7 @@ public static class TmxExporter
             ["farmSlotCount"] = slots,
             ["note"] = "SHA-256 del último TMX generado por mapa; un .tmx con otro hash se considera retocado a mano y no se sobrescribe sin --force.",
             ["files"] = filesObj,
+            ["designs"] = designsObj,
             ["staticTilesAnimatedByTiled"] = limitsObj,
         };
         File.WriteAllText(Path.Combine(outDir, ManifestFileName), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");

@@ -28,23 +28,112 @@
     "Pelican4Ever_Annex_Standard_East.tmx": "2533fe4eddb60ff0654083be6e2c2ec28830bb8102f7810a3021b816c698e207",
     "Pelican4Ever_Annex_Standard_North.tmx": "ead27d96f7425b2c12af3319a8d916c75156afe0af19d2cccd25be3e66d7466e",
     "Pelican4Ever_Annex_Standard_South.tmx": "6d0ddd70d7384d740a8e94335fcb79f00e97e3086996fe68d7a0b6adc0ea4c50",
-    "Pelican4Ever_Bridge_1.tmx": "37ee6959b2b21d1f584b6f9417b9dcac786139a2c527d616d4cf4e94c7e29089",
-    "Pelican4Ever_Bridge_10.tmx": "a9c427513104c75d242cec2ee239efbf9bf96637c7da2aaf58a8f4f7d0bd70e6",
-    "Pelican4Ever_Bridge_11.tmx": "213841b976fecbc7872062aa233cf9ef7bbe5bfbc05ea248051feb957946f627",
-    "Pelican4Ever_Bridge_12.tmx": "1d3e32bcd4458fbe0d72d4dae6fbbf446363a73d7f6cf30e66b0b930d2ad9cb8",
-    "Pelican4Ever_Bridge_13.tmx": "96b968a507a46d34644fe43f067c9e6edc1a5379e78ab08093df0cf95d0f6dd1",
-    "Pelican4Ever_Bridge_14.tmx": "2f9b60ecc7cf63b0544fd5caf0b19ce46fe2ececb56c61c46858d6831b824bbb",
-    "Pelican4Ever_Bridge_15.tmx": "2be749e7fdaaac0a2db97ee101d516a9d0b9b5d9c863203f98b9cfb67daf4477",
-    "Pelican4Ever_Bridge_2.tmx": "393e260410af0872b64ef2de8674b1e830ce9d01bba3a8825825d298c896cc0d",
-    "Pelican4Ever_Bridge_3.tmx": "e45c0f1226475bf50a8141ea1ca9ccbd64cafb39abb29a4cd7937dd3ca77f4ac",
-    "Pelican4Ever_Bridge_4.tmx": "a6afeef6733769c5ce763db51ec8f1d414ad5724dbda581f7305381707217ce6",
-    "Pelican4Ever_Bridge_5.tmx": "875d29e15eff445d2cc9745928e287338a700fa977031ffc5a2bbc41e7526d25",
-    "Pelican4Ever_Bridge_6.tmx": "afcadc8e5860eb73879508627bedc7c2bbdb19db715b688c406dffb3d07baddb",
-    "Pelican4Ever_Bridge_7.tmx": "ef3971f98ec50b60a92bb16cf721c600a4a44b0014256c76255ba1c64dd76a6d",
-    "Pelican4Ever_Bridge_8.tmx": "ab792ec0119b2bdcfbb1b94f61ad4f478490ae60fd5c8ddd05636445096d793e",
-    "Pelican4Ever_Bridge_9.tmx": "55f0eb613ad655e241a8f2a4ec578858bceb821fc449595c976e180c5d8ccda9",
+    "Pelican4Ever_Bridge_Abierto.tmx": "37ee6959b2b21d1f584b6f9417b9dcac786139a2c527d616d4cf4e94c7e29089",
+    "Pelican4Ever_Bridge_EsteSellado.tmx": "2f9b60ecc7cf63b0544fd5caf0b19ce46fe2ececb56c61c46858d6831b824bbb",
+    "Pelican4Ever_Bridge_OesteSellado.tmx": "e45c0f1226475bf50a8141ea1ca9ccbd64cafb39abb29a4cd7937dd3ca77f4ac",
     "Pelican4Ever_HostFarm.tmx": "01dac6675c1c52736144a5cd60f91c3b18e6a46f5ce4e7074353b1489876504c",
     "Town_Pelican4Ever.tmx": "c370c62f7b786f39b89a93cae3280289b6d93b7456bbdb2a71ec3536ca29000b"
+  },
+  "designs": {
+    "Pelican4Ever_Annex_Beach_East.tmx": [
+      "Pelican4Ever_Annex_Beach_East"
+    ],
+    "Pelican4Ever_Annex_Beach_North.tmx": [
+      "Pelican4Ever_Annex_Beach_North"
+    ],
+    "Pelican4Ever_Annex_Beach_South.tmx": [
+      "Pelican4Ever_Annex_Beach_South"
+    ],
+    "Pelican4Ever_Annex_Combat_East.tmx": [
+      "Pelican4Ever_Annex_Combat_East"
+    ],
+    "Pelican4Ever_Annex_Combat_North.tmx": [
+      "Pelican4Ever_Annex_Combat_North"
+    ],
+    "Pelican4Ever_Annex_Combat_South.tmx": [
+      "Pelican4Ever_Annex_Combat_South"
+    ],
+    "Pelican4Ever_Annex_Fishing_East.tmx": [
+      "Pelican4Ever_Annex_Fishing_East"
+    ],
+    "Pelican4Ever_Annex_Fishing_North.tmx": [
+      "Pelican4Ever_Annex_Fishing_North"
+    ],
+    "Pelican4Ever_Annex_Fishing_South.tmx": [
+      "Pelican4Ever_Annex_Fishing_South"
+    ],
+    "Pelican4Ever_Annex_Foraging_East.tmx": [
+      "Pelican4Ever_Annex_Foraging_East"
+    ],
+    "Pelican4Ever_Annex_Foraging_North.tmx": [
+      "Pelican4Ever_Annex_Foraging_North"
+    ],
+    "Pelican4Ever_Annex_Foraging_South.tmx": [
+      "Pelican4Ever_Annex_Foraging_South"
+    ],
+    "Pelican4Ever_Annex_FourCorners_East.tmx": [
+      "Pelican4Ever_Annex_FourCorners_East"
+    ],
+    "Pelican4Ever_Annex_FourCorners_North.tmx": [
+      "Pelican4Ever_Annex_FourCorners_North"
+    ],
+    "Pelican4Ever_Annex_FourCorners_South.tmx": [
+      "Pelican4Ever_Annex_FourCorners_South"
+    ],
+    "Pelican4Ever_Annex_Mining_East.tmx": [
+      "Pelican4Ever_Annex_Mining_East"
+    ],
+    "Pelican4Ever_Annex_Mining_North.tmx": [
+      "Pelican4Ever_Annex_Mining_North"
+    ],
+    "Pelican4Ever_Annex_Mining_South.tmx": [
+      "Pelican4Ever_Annex_Mining_South"
+    ],
+    "Pelican4Ever_Annex_Ranching_East.tmx": [
+      "Pelican4Ever_Annex_Ranching_East"
+    ],
+    "Pelican4Ever_Annex_Ranching_North.tmx": [
+      "Pelican4Ever_Annex_Ranching_North"
+    ],
+    "Pelican4Ever_Annex_Ranching_South.tmx": [
+      "Pelican4Ever_Annex_Ranching_South"
+    ],
+    "Pelican4Ever_Annex_Standard_East.tmx": [
+      "Pelican4Ever_Annex_Standard_East"
+    ],
+    "Pelican4Ever_Annex_Standard_North.tmx": [
+      "Pelican4Ever_Annex_Standard_North"
+    ],
+    "Pelican4Ever_Annex_Standard_South.tmx": [
+      "Pelican4Ever_Annex_Standard_South"
+    ],
+    "Pelican4Ever_Bridge_Abierto.tmx": [
+      "Pelican4Ever_Bridge_1",
+      "Pelican4Ever_Bridge_2",
+      "Pelican4Ever_Bridge_4",
+      "Pelican4Ever_Bridge_5",
+      "Pelican4Ever_Bridge_6",
+      "Pelican4Ever_Bridge_7",
+      "Pelican4Ever_Bridge_8",
+      "Pelican4Ever_Bridge_9",
+      "Pelican4Ever_Bridge_10",
+      "Pelican4Ever_Bridge_11",
+      "Pelican4Ever_Bridge_12",
+      "Pelican4Ever_Bridge_13"
+    ],
+    "Pelican4Ever_Bridge_EsteSellado.tmx": [
+      "Pelican4Ever_Bridge_14",
+      "Pelican4Ever_Bridge_15"
+    ],
+    "Pelican4Ever_Bridge_OesteSellado.tmx": [
+      "Pelican4Ever_Bridge_3"
+    ],
+    "Pelican4Ever_HostFarm.tmx": [
+      "Pelican4Ever_HostFarm"
+    ],
+    "Town_Pelican4Ever.tmx": [
+      "Town_Pelican4Ever"
+    ]
   },
   "staticTilesAnimatedByTiled": {
     "Pelican4Ever_Annex_Fishing_East.tmx": [
@@ -66,105 +155,21 @@
       "Buildings (25,27): untitled tile sheet:184 -\u003E anim[untitled tile sheet:184/1183@1000ms]",
       "Buildings (26,27): untitled tile sheet:211 -\u003E anim[untitled tile sheet:211/1210@1000ms]"
     ],
-    "Pelican4Ever_Bridge_1.tmx": [
+    "Pelican4Ever_Bridge_Abierto.tmx": [
       "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
     ],
-    "Pelican4Ever_Bridge_10.tmx": [
+    "Pelican4Ever_Bridge_EsteSellado.tmx": [
       "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
     ],
-    "Pelican4Ever_Bridge_11.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_12.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_13.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_14.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_15.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_2.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_3.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_4.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_5.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_6.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_7.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_8.tmx": [
-      "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (28,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
-      "Back (31,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]"
-    ],
-    "Pelican4Ever_Bridge_9.tmx": [
+    "Pelican4Ever_Bridge_OesteSellado.tmx": [
       "Back (13,6): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (19,9): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
       "Back (27,8): outdoors:151 -\u003E anim[outdoors:151/152/152@1000ms]",
