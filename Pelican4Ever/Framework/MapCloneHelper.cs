@@ -712,8 +712,9 @@ namespace Pelican4Ever.Framework
             EnsureLayer(target, "Paths", width, height, tileSize);
             TileSheet? outdoorsSheet = GetOutdoorsTileSheet(target);
 
-            // Fusionar AlwaysFront2 en AlwaysFront tras el recorte inicial para no truncar copas multi-capa (ej. cerezo SO)
-            if (alwaysFront2Layer != null)
+            // Cuatro Esquinas mantiene los dos niveles originales en los cerezos de la escalera.
+            bool fourCorners = template.Id.Equals("FourCorners", StringComparison.OrdinalIgnoreCase);
+            if (alwaysFront2Layer != null && !fourCorners)
             {
                 for (int x = 0; x < width; x++)
                 {
@@ -871,9 +872,11 @@ namespace Pelican4Ever.Framework
                 {
                     ApplyCombatFarmEnclosure(source, target, backLayer, bldLayer, frontLayer, alwaysFrontLayer, outdoorsSheet, side, width, height);
                 }
-                else if (template.Id.Equals("FourCorners", StringComparison.OrdinalIgnoreCase))
+                else if (fourCorners)
                 {
-                    ApplyFourCornersFarmEnclosure(source, target, backLayer, bldLayer, frontLayer, alwaysFrontLayer, outdoorsSheet, side, width, height);
+                    TileArea quarry = layout.MountainOreArea ?? template.Behavior.MountainOreArea
+                        ?? throw new InvalidOperationException("Falta el área de cantera de FourCorners.");
+                    ApplyFourCornersFarmEnclosure(source, target, backLayer, bldLayer, frontLayer, alwaysFrontLayer, outdoorsSheet, side, quarry);
                 }
                 else if (template.Id.Equals("Ranching", StringComparison.OrdinalIgnoreCase))
                 {
@@ -888,7 +891,10 @@ namespace Pelican4Ever.Framework
                     FlankOpeningWithFencePosts(side, openingBorderTiles, bldLayer, frontLayer, outdoorsSheet, width, height);
                 }
 
-                SanitizeAnnexMultiTileObjects(backLayer, bldLayer, frontLayer, alwaysFrontLayer, alwaysFront2Layer, outdoorsSheet, width, height);
+                // La fila cero de FourCorners ya es la fila cero vanilla. Quitar de allí
+                // las bases de los árboles deja raíces sueltas en las filas 1 y 2.
+                if (!fourCorners)
+                    SanitizeAnnexMultiTileObjects(backLayer, bldLayer, frontLayer, alwaysFrontLayer, alwaysFront2Layer, outdoorsSheet, width, height);
                 SanitizeAnnexSpawnsAndPaths(target, backLayer, bldLayer, frontLayer, alwaysFrontLayer, template, side, openingBorderTiles, width, height);
 
                 // Rellenar cualquier casilla Back nula heredada bajo acantilados o copas vanilla para satisfacer la invariante de capa Back
@@ -1662,379 +1668,243 @@ namespace Pelican4Ever.Framework
         }
 
         /// <summary>
-        /// Compone la miniatura canónica 40×32 de Four Corners Farm (V5 aprobado) centrada en la encrucijada circular en (20, 24),
-        /// con los cuatro cuadrantes perfectamente transitables, el corral superior con cancela y valla de postes y maderos,
-        /// la cancela oeste simétrica, el seto sur de 3 filas con autotiling canónico (251) y el pasto auténtico del cuadrante SE.
+        /// Conserva la encrucijada de Farm_FourCorners y adapta los cuatro extremos
+        /// con las terrazas, el estanque y la cantera de la misma granja.
         /// </summary>
         private static void ApplyFourCornersFarmEnclosure(
-            Map source,
-            Map target,
-            Layer backLayer,
-            Layer bldLayer,
-            Layer frontLayer,
-            Layer alwaysFrontLayer,
-            TileSheet outdoorsSheet,
-            AnnexSide side,
-            int width,
-            int height)
+            Map source, Map target, Layer back, Layer buildings, Layer front, Layer canopy,
+            TileSheet sheet, AnnexSide side, TileArea quarry)
         {
-            const int cx = 20;
-            const int cy = 24;
-
-            // 1. Mapeo base 40x32 centrado en la encrucijada icónica en cx=20, cy=24:
-            for (int lx = 0; lx < width; lx++)
+            // Trasplantar juntas las capas, incluidas las sombras y las copas solapadas.
+            void Copy(int x, int y, int sx, int sy, int width = 1, int height = 1)
             {
-                int sx = cx + lx;
-                for (int ly = 0; ly < height; ly++)
+                for (int dx = 0; dx < width; dx++)
+                for (int dy = 0; dy < height; dy++)
+                    CopySourceCellToTarget(source, target, x + dx, y + dy, sx + dx, sy + dy, mergeCanopies: false);
+            }
+
+            void Ground(int x, int y, int index, bool grass = false)
+            {
+                foreach (Layer layer in target.Layers)
+                    if (layer != back)
+                        layer.Tiles[x, y] = null;
+                if (grass)
+                    SetGrassTile(back, sheet, x, y, index);
+                else
+                    SetDirtTile(back, sheet, x, y, index);
+            }
+
+            void Fence(int first, int last, int y)
+            {
+                for (int x = first; x <= last; x++)
                 {
-                    int sy = cy + ly;
-                    CopySourceCellToTarget(source, target, lx, ly, sx, sy);
+                    int post = x == first ? VerticalMultiTileClassifier.FenceLeftBaseTileIndex
+                        : x == last ? VerticalMultiTileClassifier.FenceRightBaseTileIndex
+                        : (x, y) is (6, 3) or (27, 3) or (34, 3) or (19, 30)
+                            ? VerticalMultiTileClassifier.FenceWeatheredMidBaseTileIndex
+                            : VerticalMultiTileClassifier.FenceMidBaseTileIndex;
+                    SetTileIfValid(buildings, sheet, x, y, post);
+                    SetTileIfValid(front, sheet, x, y - 1, post - sheet.SheetSize.Width);
                 }
             }
 
-            // 1b. Saneado de tiles de hierba superpuestos en Buildings (Buildings: 175):
-            for (int lx = 0; lx < width; lx++)
+            void Bush(int x, int y)
             {
-                for (int ly = 0; ly < height; ly++)
-                {
-                    if (bldLayer.Tiles[lx, ly]?.TileIndex == 175)
-                    {
-                        int? bkIdx = backLayer.Tiles[lx, ly]?.TileIndex;
-                        if (bkIdx is 562 or 587 or 589)
-                        {
-                            SetGrassTile(backLayer, outdoorsSheet, lx, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                        }
-                        bldLayer.Tiles[lx, ly] = null;
-                    }
-                }
+                for (int dx = 0; dx < 3; dx++)
+                for (int dy = 0; dy < 3; dy++)
+                    SetTileIfValid(canopy, sheet, x + dx, y + dy, 13 + dx + dy * sheet.SheetSize.Width);
             }
 
-            // 1c. Limpiar agujero en terraza NO (7, 14) y completar copa de roble en (2, 6):
-            SetGrassTile(backLayer, outdoorsSheet, 7, 14, TerrainTileClassifier.SunnyGrassTileIndex);
-            bldLayer.Tiles[7, 14] = null;
-            frontLayer.Tiles[7, 14] = null;
-            alwaysFrontLayer.Tiles[7, 14] = null;
-
-            SetTileIfValid(alwaysFrontLayer, outdoorsSheet, 2, 6, 12);
-            frontLayer.Tiles[2, 6] = null;
-
-            // 2. BORDE Y ENTRADA NORTE:
-            // Paddock fence NO (lx=0..15):
-            for (int lx = 0; lx < 16; lx++)
+            // La hilera superior de árboles queda detrás de las dos empalizadas.
+            Copy(3, 0, 10, 0, 13, 3);
+            Copy(23, 0, 42, 0, 14, 3);
+            for (int x = 3; x <= 36; x++)
             {
-                SetGrassTile(backLayer, outdoorsSheet, lx, 0, (lx % 2 == 0) ? TerrainTileClassifier.SunnyGrassTileIndex : TerrainTileClassifier.SunnyGrassSoftTileIndex);
-                SetGrassTile(backLayer, outdoorsSheet, lx, 1, (lx % 2 == 0) ? TerrainTileClassifier.SunnyGrassTileIndex : TerrainTileClassifier.SunnyGrassSoftTileIndex);
-                SetTileIfValid(frontLayer, outdoorsSheet, lx, 0, 359);
-                SetTileIfValid(bldLayer, outdoorsSheet, lx, 1, 384);
-                SetPassableIfValid(bldLayer, lx, 1, false);
-                frontLayer.Tiles[lx, 1] = null;
+                if (x is >= 16 and <= 22)
+                    continue;
+                Ground(x, 3, TerrainTileClassifier.SunnyGrassTileIndex, grass: true);
+                Ground(x, 4, 201);
             }
-
-            // Esquina NO en (0, 0..1):
-            SetTileIfValid(frontLayer, outdoorsSheet, 0, 0, 358);
-            SetTileIfValid(bldLayer, outdoorsSheet, 0, 1, 383);
-            SetPassableIfValid(bldLayer, 0, 1, false);
-
+            Fence(3, side == AnnexSide.South ? 11 : 15, 3);
+            Fence(23, 36, 3);
             if (side == AnnexSide.South)
             {
-                // Entrada Norte abierta en lx=13..14:
-                for (int lx = 13; lx <= 14; lx++)
+                Copy(10, 0, 14, 0, 3, 2);
+                for (int y = 1; y <= 3; y++)
+                    Ground(12, y, 175, grass: true);
+                for (int y = 0; y <= 4; y++)
                 {
-                    frontLayer.Tiles[lx, 0] = null;
-                    bldLayer.Tiles[lx, 1] = null;
-                    frontLayer.Tiles[lx, 1] = null;
-                    SetDirtTile(backLayer, outdoorsSheet, lx, 0, TerrainTileClassifier.DirtPlainTileIndex);
-                    SetDirtTile(backLayer, outdoorsSheet, lx, 1, TerrainTileClassifier.DirtPlainTileIndex);
-                    backLayer.Tiles[lx, 0]?.Properties.Remove("Passable");
-                    backLayer.Tiles[lx, 1]?.Properties.Remove("Passable");
+                    Ground(13, y, y == 4 ? 202 : 225);
+                    Ground(14, y, y == 4 ? 177 : 228);
                 }
-
-                // Postes de cancela:
-                SetTileIfValid(frontLayer, outdoorsSheet, 12, 0, 360);
-                SetTileIfValid(bldLayer, outdoorsSheet, 12, 1, 385);
-                SetPassableIfValid(bldLayer, 12, 1, false);
-                SetDirtTile(backLayer, outdoorsSheet, 12, 1, 225);
-
-                SetTileIfValid(frontLayer, outdoorsSheet, 15, 0, 358);
-                SetTileIfValid(bldLayer, outdoorsSheet, 15, 1, 383);
-                SetPassableIfValid(bldLayer, 15, 1, false);
-                SetDirtTile(backLayer, outdoorsSheet, 15, 1, 228);
-
-                // Borde superior de tierra en fila 2:
-                for (int lx = 1; lx < 12; lx++)
-                    SetDirtTile(backLayer, outdoorsSheet, lx, 2, 201);
-                SetDirtTile(backLayer, outdoorsSheet, 12, 2, 253);
-                SetDirtTile(backLayer, outdoorsSheet, 13, 2, TerrainTileClassifier.DirtPlainTileIndex);
-                SetDirtTile(backLayer, outdoorsSheet, 14, 2, TerrainTileClassifier.DirtPlainTileIndex);
-                SetDirtTile(backLayer, outdoorsSheet, 15, 2, 200);
+                SetTileIfValid(front, sheet, 15, 2, 257);
             }
-            else
+
+            // Retirar el agua que quedaba debajo de la cornisa, sin borrar el follaje.
+            for (int x = 5; x <= 8; x++)
+            for (int y = 5; y <= 6; y++)
             {
-                // Cancelas cerradas:
-                for (int lx = 13; lx <= 14; lx++)
+                SetDirtTile(back, sheet, x, y, x == 6 && y == 5 ? 153 : TerrainTileClassifier.DirtPlainTileIndex);
+                buildings.Tiles[x, y] = null;
+            }
+
+            // El paso oeste sustituye el árbol completo, incluidas las raíces.
+            bool west = side == AnnexSide.East;
+            for (int x = 0; x < 3; x++)
+            {
+                for (int y = 0; y < 7; y++)
                 {
-                    SetTileIfValid(frontLayer, outdoorsSheet, lx, 0, 359);
-                    SetTileIfValid(bldLayer, outdoorsSheet, lx, 1, 384);
-                    SetPassableIfValid(bldLayer, lx, 1, false);
-                }
-                SetTileIfValid(frontLayer, outdoorsSheet, 15, 0, 360);
-                SetTileIfValid(bldLayer, outdoorsSheet, 15, 1, 385);
-                SetPassableIfValid(bldLayer, 15, 1, false);
-
-                for (int lx = 1; lx <= 15; lx++)
-                    SetDirtTile(backLayer, outdoorsSheet, lx, 2, 201);
-            }
-
-            // Paddock fence NE (lx=23..39):
-            for (int lx = 23; lx < 40; lx++)
-            {
-                SetGrassTile(backLayer, outdoorsSheet, lx, 0, (lx % 2 == 0) ? TerrainTileClassifier.SunnyGrassTileIndex : TerrainTileClassifier.SunnyGrassSoftTileIndex);
-                SetGrassTile(backLayer, outdoorsSheet, lx, 1, (lx % 2 == 0) ? TerrainTileClassifier.SunnyGrassTileIndex : TerrainTileClassifier.SunnyGrassSoftTileIndex);
-                SetTileIfValid(frontLayer, outdoorsSheet, lx, 0, 359);
-                SetTileIfValid(bldLayer, outdoorsSheet, lx, 1, 384);
-                SetPassableIfValid(bldLayer, lx, 1, false);
-                frontLayer.Tiles[lx, 1] = null;
-            }
-
-            SetTileIfValid(frontLayer, outdoorsSheet, 23, 0, 358);
-            SetTileIfValid(bldLayer, outdoorsSheet, 23, 1, 383);
-            SetPassableIfValid(bldLayer, 23, 1, false);
-
-            SetTileIfValid(frontLayer, outdoorsSheet, 39, 0, 360);
-            SetTileIfValid(bldLayer, outdoorsSheet, 39, 1, 385);
-            SetPassableIfValid(bldLayer, 39, 1, false);
-
-            for (int lx = 23; lx < 39; lx++)
-                SetDirtTile(backLayer, outdoorsSheet, lx, 2, 201);
-
-            SetDirtTile(backLayer, outdoorsSheet, 1, 2, 200);
-
-            // 3. BORDE Y ENTRADA OESTE:
-            for (int ly = 2; ly <= 4; ly++)
-            {
-                SetGrassTile(backLayer, outdoorsSheet, 0, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                SetDirtTile(backLayer, outdoorsSheet, 1, ly, 225);
-                SetTileIfValid(bldLayer, outdoorsSheet, 0, ly, 386);
-                SetPassableIfValid(bldLayer, 0, ly, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 0, ly - 1, 361);
-                frontLayer.Tiles[0, ly] = null;
-            }
-
-            SetTileIfValid(bldLayer, outdoorsSheet, 0, 4, 436);
-            SetPassableIfValid(bldLayer, 0, 4, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 0, 3, 361);
-            frontLayer.Tiles[0, 4] = null;
-
-            if (side == AnnexSide.East)
-            {
-                // Entrada Oeste abierta en ly=5..6:
-                for (int lx = 0; lx <= 2; lx++)
-                {
-                    for (int ly = 5; ly <= 6; ly++)
+                    if (west && y >= 4)
                     {
-                        bldLayer.Tiles[lx, ly] = null;
-                        frontLayer.Tiles[lx, ly] = null;
-                        alwaysFrontLayer.Tiles[lx, ly] = null;
-                        SetDirtTile(backLayer, outdoorsSheet, lx, ly, TerrainTileClassifier.DirtPlainTileIndex);
-                        backLayer.Tiles[lx, ly]?.Properties.Remove("Passable");
+                        if (y == 4)
+                            Ground(x, y, 175, grass: true);
+                        else
+                            Ground(x, y, y == 5 ? 201 : TerrainTileClassifier.DirtPlainTileIndex);
+                        continue;
                     }
+                    Ground(x, y, 351, grass: true);
+                    SetPassableIfValid(back, x, y, false);
+                    if (x == 2 && y >= 2)
+                        SetTileIfValid(buildings, sheet, x, y, y % 2 == 0 ? 419 : 394);
+                    if (!west && y >= 1)
+                        SetTileIfValid(canopy, sheet, x, y, 3 + x + (y - 1) * sheet.SheetSize.Width);
                 }
-                SetTileIfValid(alwaysFrontLayer, outdoorsSheet, 2, 6, 12);
-                SetDirtTile(backLayer, outdoorsSheet, 1, 4, 200);
-                // Limpiar resto de valla horizontal en (0, 5..7) debajo de la entrada oeste:
-                frontLayer.Tiles[0, 5] = null;
-                frontLayer.Tiles[0, 6] = null;
-                bldLayer.Tiles[0, 6] = null;
-                bldLayer.Tiles[0, 7] = null;
-                SetDirtTile(backLayer, outdoorsSheet, 1, 7, 228);
-
-                SetTileIfValid(bldLayer, outdoorsSheet, 0, 7, 383);
-                SetPassableIfValid(bldLayer, 0, 7, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 0, 6, 358);
-                SetGrassTile(backLayer, outdoorsSheet, 0, 7, TerrainTileClassifier.SunnyGrassTileIndex);
-                SetPassableIfValid(backLayer, 0, 7, false);
-            }
-            else
-            {
-                for (int ly = 5; ly <= 6; ly++)
+                if (x < 2)
                 {
-                    SetGrassTile(backLayer, outdoorsSheet, 0, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                    SetDirtTile(backLayer, outdoorsSheet, 1, ly, 225);
-                    SetTileIfValid(bldLayer, outdoorsSheet, 0, ly, 386);
-                    SetPassableIfValid(bldLayer, 0, ly, false);
-                    SetTileIfValid(frontLayer, outdoorsSheet, 0, ly - 1, 361);
-                    frontLayer.Tiles[0, ly] = null;
+                    Ground(x, 7, TerrainTileClassifier.SunnyGrassTileIndex, grass: true);
+                    SetPassableIfValid(back, x, 7, false);
+                    SetTileIfValid(front, sheet, x, 7, 413 + x);
+                    SetTileIfValid(canopy, sheet, x, 7, x);
                 }
-                SetTileIfValid(bldLayer, outdoorsSheet, 0, 6, 436);
-                SetPassableIfValid(bldLayer, 0, 6, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 0, 5, 361);
-                frontLayer.Tiles[0, 6] = null;
             }
-
-            // Valla SO (ly=19..27):
-            SetGrassTile(backLayer, outdoorsSheet, 0, 19, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetDirtTile(backLayer, outdoorsSheet, 1, 19, 225);
-            SetTileIfValid(bldLayer, outdoorsSheet, 0, 19, 386);
-            SetPassableIfValid(bldLayer, 0, 19, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 0, 18, 361);
-            frontLayer.Tiles[0, 19] = null;
-
-            for (int ly = 20; ly <= 26; ly++)
+            if (west)
             {
-                SetGrassTile(backLayer, outdoorsSheet, 0, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                SetDirtTile(backLayer, outdoorsSheet, 1, ly, 225);
-                SetTileIfValid(bldLayer, outdoorsSheet, 0, ly, 386);
-                SetPassableIfValid(bldLayer, 0, ly, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 0, ly - 1, 361);
-                frontLayer.Tiles[0, ly] = null;
-            }
-
-            SetGrassTile(backLayer, outdoorsSheet, 0, 27, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetDirtTile(backLayer, outdoorsSheet, 1, 27, 225);
-            SetTileIfValid(bldLayer, outdoorsSheet, 0, 27, 436);
-            SetPassableIfValid(bldLayer, 0, 27, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 0, 26, 361);
-            frontLayer.Tiles[0, 27] = null;
-
-            // 4. BORDE ESTE:
-            for (int ly = 2; ly <= 9; ly++)
-            {
-                SetDirtTile(backLayer, outdoorsSheet, 36, ly, 228);
-                SetGrassTile(backLayer, outdoorsSheet, 37, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                bldLayer.Tiles[37, ly] = null;
-
-                SetGrassTile(backLayer, outdoorsSheet, 38, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                SetTileIfValid(bldLayer, outdoorsSheet, 38, ly, 386);
-                SetPassableIfValid(bldLayer, 38, ly, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 38, ly - 1, 361);
-                frontLayer.Tiles[38, ly] = null;
-                alwaysFrontLayer.Tiles[38, ly] = null;
-
-                SetGrassTile(backLayer, outdoorsSheet, 39, ly, 150);
-                SetPassableIfValid(backLayer, 39, ly, false);
-                SetTileIfValid(bldLayer, outdoorsSheet, 39, ly, 16);
-                SetPassableIfValid(bldLayer, 39, ly, false);
-                frontLayer.Tiles[39, ly] = null;
-                alwaysFrontLayer.Tiles[39, ly] = null;
-            }
-
-            SetGrassTile(backLayer, outdoorsSheet, 38, 10, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetTileIfValid(bldLayer, outdoorsSheet, 38, 10, 436);
-            SetPassableIfValid(bldLayer, 38, 10, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 38, 9, 361);
-            frontLayer.Tiles[38, 10] = null;
-            alwaysFrontLayer.Tiles[38, 10] = null;
-
-            // Valla SE (ly=19..27):
-            SetGrassTile(backLayer, outdoorsSheet, 38, 19, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetTileIfValid(bldLayer, outdoorsSheet, 38, 19, 386);
-            SetPassableIfValid(bldLayer, 38, 19, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 38, 18, 361);
-            frontLayer.Tiles[38, 19] = null;
-            alwaysFrontLayer.Tiles[38, 19] = null;
-
-            SetDirtTile(backLayer, outdoorsSheet, 36, 19, 228);
-            SetDirtTile(backLayer, outdoorsSheet, 37, 19, 251);
-
-            for (int ly = 20; ly <= 26; ly++)
-            {
-                SetDirtTile(backLayer, outdoorsSheet, 36, ly, 228);
-                SetGrassTile(backLayer, outdoorsSheet, 37, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                bldLayer.Tiles[37, ly] = null;
-
-                SetGrassTile(backLayer, outdoorsSheet, 38, ly, TerrainTileClassifier.SunnyGrassTileIndex);
-                SetTileIfValid(bldLayer, outdoorsSheet, 38, ly, 386);
-                SetPassableIfValid(bldLayer, 38, ly, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 38, ly - 1, 361);
-                frontLayer.Tiles[38, ly] = null;
-                alwaysFrontLayer.Tiles[38, ly] = null;
-
-                SetGrassTile(backLayer, outdoorsSheet, 39, ly, 150);
-                SetPassableIfValid(backLayer, 39, ly, false);
-                SetTileIfValid(bldLayer, outdoorsSheet, 39, ly, 16);
-                SetPassableIfValid(bldLayer, 39, ly, false);
-                frontLayer.Tiles[39, ly] = null;
-                alwaysFrontLayer.Tiles[39, ly] = null;
-            }
-
-            SetGrassTile(backLayer, outdoorsSheet, 38, 27, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetTileIfValid(bldLayer, outdoorsSheet, 38, 27, 436);
-            SetPassableIfValid(bldLayer, 38, 27, false);
-            SetTileIfValid(frontLayer, outdoorsSheet, 38, 26, 361);
-            frontLayer.Tiles[38, 27] = null;
-            alwaysFrontLayer.Tiles[38, 27] = null;
-
-            SetGrassTile(backLayer, outdoorsSheet, 39, 27, 150);
-            SetPassableIfValid(backLayer, 39, 27, false);
-            SetTileIfValid(bldLayer, outdoorsSheet, 39, 27, 16);
-            SetPassableIfValid(bldLayer, 39, 27, false);
-            alwaysFrontLayer.Tiles[39, 27] = null;
-
-            SetGrassTile(backLayer, outdoorsSheet, 39, 28, 150);
-            SetPassableIfValid(backLayer, 39, 28, false);
-            SetTileIfValid(bldLayer, outdoorsSheet, 39, 28, 16);
-            SetPassableIfValid(bldLayer, 39, 28, false);
-            alwaysFrontLayer.Tiles[39, 28] = null;
-
-            SetDirtTile(backLayer, outdoorsSheet, 36, 27, 253);
-            SetGrassTile(backLayer, outdoorsSheet, 36, 28, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetGrassTile(backLayer, outdoorsSheet, 37, 27, TerrainTileClassifier.SunnyGrassTileIndex);
-            SetGrassTile(backLayer, outdoorsSheet, 37, 28, TerrainTileClassifier.SunnyGrassTileIndex);
-
-            // 5. BORDE Y ENTRADA SUR (seto canónico vanilla sin patrones rotos ni restos de risco):
-            ApplyVanillaSouthForestHedge(backLayer, bldLayer, frontLayer, alwaysFrontLayer, outdoorsSheet, 0, width - 1, setGrassBackOnRow28: false);
-            for (int lx = 14; lx <= 27; lx++)
-            {
-                frontLayer.Tiles[lx, 28] = null;
-            }
-            SetDirtTile(backLayer, outdoorsSheet, 25, 27, TerrainTileClassifier.DirtPlainTileIndex);
-
-            if (side == AnnexSide.North)
-            {
-                // Entrada Sur abierta en lx=13..14:
-                for (int lx = 13; lx <= 14; lx++)
+                Bush(0, 1);
+                SetDirtTile(back, sheet, 3, 4, 200);
+                SetDirtTile(back, sheet, 3, 5, 202);
+                SetTileIfValid(front, sheet, 0, 6, 413);
+                SetTileIfValid(front, sheet, 1, 6, 414);
+                SetTileIfValid(front, sheet, 2, 6, 439);
+                // Retirar las tres filas del arbusto que cubría la segunda fila del paso.
+                for (int x = 3; x <= 5; x++)
                 {
-                    for (int ly = 27; ly < height; ly++)
+                    canopy.Tiles[x, 6] = null;
+                    front.Tiles[x, 7] = null;
+                    front.Tiles[x, 8] = null;
+                }
+            }
+
+            // Continuar ambos riscos hasta sus esquinas naturales. El árbol de la
+            // izquierda pasa por delante del escalón, sin cortar el cerezo contiguo.
+            Copy(0, 14, 0, 38, 3, 1);
+            Copy(0, 15, 0, 39, 4, 4);
+            for (int x = 0; x < 2; x++)
+            for (int y = 12; y <= 17; y++)
+                SetTileIfValid(front, sheet, x, y, 4 + x + (y - 12) * sheet.SheetSize.Width);
+            // La cueva de la granja no tiene destino en el anexo. Continuar el
+            // risco con tres columnas completas de la pared del saliente norte.
+            Copy(9, 10, 39, 25, 3, 4);
+            Copy(37, 0, 77, 24, 3, 10);
+            Copy(34, 10, 74, 34, 6, 9);
+            Copy(37, 19, 77, 43, 3, 8);
+            for (int x = 37; x < 40; x++)
+                canopy.Tiles[x, 26] = null;
+
+            // Estanque completo de la granja, una casilla por debajo de la sombra.
+            Copy(0, 19, 0, 60, 10, 13);
+            Copy(5, 21, 72, 31, 4, 3);
+            // El agua con nenúfares conserva Water aunque no tenga ribera en Buildings.
+            SetPassableIfValid(back, 7, 22, false);
+            for (int x = 3; x <= 8; x++)
+                SetDirtTile(back, sheet, x, 19, 562);
+            for (int x = 31; x <= 36; x++)
+                SetDirtTile(back, sheet, x, 19, 562);
+
+            // Extender las filas interiores de la veta, conservando las cuatro
+            // esquinas originales. El área de minerales no incluye el dosel sur.
+            for (int dx = 0; dx < quarry.Width; dx++)
+            for (int dy = 0; dy < quarry.Height; dy++)
+            {
+                int sx = dx == quarry.Width - 1 ? 62 : 50 + dx;
+                int sy = dy == 0 ? 66 : dy == quarry.Height - 1 ? 70 : 67 + (dy - 1) % 2;
+                Copy(quarry.X + dx, quarry.Y + dy, sx, sy);
+                if (sy == 70)
+                {
+                    front.Tiles[quarry.X + dx, quarry.Y + dy] = null;
+                    canopy.Tiles[quarry.X + dx, quarry.Y + dy] = null;
+                }
+            }
+            Copy(27, 28, 50, 71, 13, 4);
+            for (int x = 28; x < 37; x++)
+            {
+                Ground(x, 27, TerrainTileClassifier.DirtPlainTileIndex);
+                SetTileIfValid(front, sheet, x, 27, x % 2 == 0 ? 414 : 413);
+            }
+            Copy(26, 28, 55, 71, 1, 4);
+            Copy(37, 27, 77, 47, 3, 1);
+            // Las dos filas inferiores de ambos arbustos ya vienen con el dosel.
+            for (int x = 27; x <= 29; x++)
+            {
+                SetTileIfValid(canopy, sheet, x, 27, 13 + x - 27);
+                SetTileIfValid(canopy, sheet, x + 9, 27, 13 + x - 27);
+            }
+            SetTileIfValid(front, sheet, 37, 27, 415);
+
+            // Mirador al pie de las escaleras. La salida sur queda al oeste del talud.
+            for (int x = 17; x <= 23; x++)
+            for (int y = 29; y <= 31; y++)
+                Ground(x, y, y == 29 ? TerrainTileClassifier.SunnyGrassTileIndex : 326, grass: true);
+            SetDirtTile(back, sheet, 20, 28, 251);
+            SetDirtTile(back, sheet, 21, 28, 251);
+            Fence(17, 23, 30);
+            Bush(17, 29);
+            Bush(21, 29);
+
+            bool south = side == AnnexSide.North;
+            for (int x = 10; x <= 15; x++)
+            for (int y = 28; y <= 31; y++)
+            {
+                if (south && x >= 12)
+                {
+                    int tile = x switch
                     {
-                        bldLayer.Tiles[lx, ly] = null;
-                        frontLayer.Tiles[lx, ly] = null;
-                        alwaysFrontLayer.Tiles[lx, ly] = null;
-                        SetDirtTile(backLayer, outdoorsSheet, lx, ly, TerrainTileClassifier.DirtPlainTileIndex);
-                        backLayer.Tiles[lx, ly]?.Properties.Remove("Passable");
-                    }
+                        12 => y == 28 ? 252 : 225,
+                        15 => 588,
+                        _ => TerrainTileClassifier.DirtPlainTileIndex
+                    };
+                    Ground(x, y, tile);
                 }
-
-                SetDirtTile(backLayer, outdoorsSheet, 11, 27, 251);
-                SetDirtTile(backLayer, outdoorsSheet, 12, 27, 253);
-                SetDirtTile(backLayer, outdoorsSheet, 15, 27, 250);
-                SetDirtTile(backLayer, outdoorsSheet, 16, 27, 251);
-
-                SetDirtTile(backLayer, outdoorsSheet, 12, 28, 225);
-                SetDirtTile(backLayer, outdoorsSheet, 15, 28, 228);
-
-                SetTileIfValid(bldLayer, outdoorsSheet, 12, 29, 385);
-                SetPassableIfValid(bldLayer, 12, 29, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 12, 28, 360);
-
-                SetTileIfValid(bldLayer, outdoorsSheet, 15, 29, 383);
-                SetPassableIfValid(bldLayer, 15, 29, false);
-                SetTileIfValid(frontLayer, outdoorsSheet, 15, 28, 358);
+                else if (y == 28)
+                    Ground(x, y, 251);
+                else
+                    Ground(x, y, y == 29 ? 175 : 351, grass: true);
+            }
+            Fence(10, south ? 11 : 15, 29);
+            if (south)
+            {
+                for (int x = 10; x <= 11; x++)
+                {
+                    SetTileIfValid(canopy, sheet, x, 30, 88 + x - 10);
+                    SetTileIfValid(canopy, sheet, x, 31, 113 + x - 10);
+                }
             }
             else
             {
-                // Borde Sur cerrado con autotiling canónico (Back: 251):
-                for (int lx = 10; lx <= 15; lx++)
-                    SetDirtTile(backLayer, outdoorsSheet, lx, 27, 251);
+                Bush(10, 29);
+                Bush(13, 29);
             }
 
-            // 6. SECTOR SURESTE (PASTO AUTÉNTICO):
-            for (int ly = 20; ly <= 26; ly++)
+            // Proteger la franja tras las vallas y las casillas bajo copas estáticas.
+            Layer paths = target.GetLayer("Paths");
+            for (int x = 0; x < back.LayerWidth; x++)
+            for (int y = 0; y < back.LayerHeight; y++)
             {
-                for (int lx = 28; lx <= 35; lx++)
+                if (y == 30 && x >= 10 && x <= (south ? 11 : 15))
+                    SetPassableIfValid(back, x, y, false);
+                if (canopy.Tiles[x, y] != null && back.Tiles[x, y] is Tile ground)
                 {
-                    int? bIdx = bldLayer.Tiles[lx, ly]?.TileIndex;
-                    if (bIdx is 708 or 710 or 695 or 712 or 768)
-                        bldLayer.Tiles[lx, ly] = null;
+                    paths.Tiles[x, y] = null;
+                    ground.Properties["NoSpawn"] = "All";
                 }
             }
         }
@@ -2109,7 +1979,7 @@ namespace Pelican4Ever.Framework
             }
         }
 
-        private static void CopySourceCellToTarget(Map source, Map target, int lx, int ly, int sx, int sy)
+        private static void CopySourceCellToTarget(Map source, Map target, int lx, int ly, int sx, int sy, bool mergeCanopies = true)
         {
             foreach (Layer dstLayer in target.Layers)
             {
@@ -2135,6 +2005,9 @@ namespace Pelican4Ever.Framework
                     dstLayer.Tiles[lx, ly] = null;
                 }
             }
+
+            if (!mergeCanopies)
+                return;
 
             // Fusionar AlwaysFront2 sobre AlwaysFront para preservar copas multi-capa (ej. cerezos en esquinas SO y sur)
             Layer? srcAf2 = source.GetLayer("AlwaysFront2");
