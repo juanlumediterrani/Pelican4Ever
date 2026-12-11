@@ -28,6 +28,12 @@ namespace Pelican4Ever.Core.Admin
         public bool WouldLoseUnsavedDayProgress { get; set; }
         public string? LastCheckpointAtUtc { get; set; }
         public int? LastCheckpointGameTime { get; set; }
+        /// <summary>
+        /// Unidades en los cajones de envío personales en este momento. Se conservan si el checkpoint previo al
+        /// reinicio se completa (copia <c>Pelican4Ever.PersonalShippingBins</c>); si se omite o falla, lo enviado desde
+        /// el último guardado se pierde sin cobrarse.
+        /// </summary>
+        public int PendingShippingBinUnits { get; set; }
         public string Summary { get; set; } = string.Empty;
     }
 
@@ -97,7 +103,8 @@ namespace Pelican4Ever.Core.Admin
             int currentGameTime,
             int onlinePlayersCount,
             int unrestedActivePlayersCount,
-            CheckpointMetadata? lastCheckpoint = null)
+            CheckpointMetadata? lastCheckpoint = null,
+            int pendingShippingBinUnits = 0)
         {
             int clampedTime = Math.Max(GameClock.DayStartTimeOfDay, currentGameTime);
             bool hasTodayCheckpoint = lastCheckpoint != null && lastCheckpoint.GameDay == currentGameDay;
@@ -130,6 +137,13 @@ namespace Pelican4Ever.Core.Admin
                           "Stardew Valley solo guarda al cambiar de día (Rollover).";
             }
 
+            int shippingUnits = Math.Max(0, pendingShippingBinUnits);
+            if (shippingUnits > 0)
+            {
+                summary += $" Cajones de envío personales: {shippingUnits} objeto(s) sin cobrar; se conservan si el checkpoint " +
+                           "previo al reinicio se completa.";
+            }
+
             return new ProgressAtRiskDto
             {
                 CurrentGameDay = currentGameDay,
@@ -140,6 +154,7 @@ namespace Pelican4Ever.Core.Admin
                 WouldLoseUnsavedDayProgress = hasUnsavedProgress,
                 LastCheckpointAtUtc = lastCheckpoint != null && !string.IsNullOrWhiteSpace(lastCheckpoint.SavedAtUtc) ? lastCheckpoint.SavedAtUtc : null,
                 LastCheckpointGameTime = lastCheckpoint != null && lastCheckpoint.GameDay > 0 ? lastCheckpoint.GameTime : null,
+                PendingShippingBinUnits = shippingUnits,
                 Summary = summary
             };
         }
@@ -180,7 +195,8 @@ namespace Pelican4Ever.Core.Admin
             int unrestedActivePlayersCount,
             DateTimeOffset? nowUtc = null,
             bool restartAfterCheckpoint = false,
-            CheckpointMetadata? lastCheckpoint = null)
+            CheckpointMetadata? lastCheckpoint = null,
+            int pendingShippingBinUnits = 0)
         {
             DateTimeOffset now = nowUtc ?? DateTimeOffset.UtcNow;
             int clampedWarning = Math.Max(0, warningMinutes);
@@ -191,7 +207,8 @@ namespace Pelican4Ever.Core.Admin
                 currentGameTime,
                 onlinePlayersCount,
                 unrestedActivePlayersCount,
-                lastCheckpoint);
+                lastCheckpoint,
+                pendingShippingBinUnits);
 
             DateTimeOffset? notBefore = immediate
                 ? now.AddMinutes(clampedWarning)
@@ -328,6 +345,7 @@ namespace Pelican4Ever.Core.Admin
                     WouldLoseUnsavedDayProgress = src.ProgressAtRisk.WouldLoseUnsavedDayProgress,
                     LastCheckpointAtUtc = src.ProgressAtRisk.LastCheckpointAtUtc,
                     LastCheckpointGameTime = src.ProgressAtRisk.LastCheckpointGameTime,
+                    PendingShippingBinUnits = src.ProgressAtRisk.PendingShippingBinUnits,
                     Summary = src.ProgressAtRisk.Summary
                 }
             };

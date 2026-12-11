@@ -828,7 +828,8 @@ namespace Pelican4Ever.Modules
                 unrestedActive,
                 DateTimeOffset.UtcNow,
                 request.RestartAfterCheckpoint,
-                context?.WorldState.LastCheckpoint);
+                context?.WorldState.LastCheckpoint,
+                ShippingBinPersistenceModule.CountPendingUnits());
 
             BroadcastToAllPlayers(scheduled.WarningAnnouncement, "both");
 
@@ -845,7 +846,8 @@ namespace Pelican4Ever.Modules
                     ["restartAfterCheckpoint"] = scheduled.RestartAfterCheckpoint,
                     ["warningMinutes"] = scheduled.WarningMinutes,
                     ["waitingForNextSave"] = scheduled.WaitingForNextSave,
-                    ["unrestedActivePlayers"] = scheduled.ProgressAtRisk.UnrestedActivePlayersCount
+                    ["unrestedActivePlayers"] = scheduled.ProgressAtRisk.UnrestedActivePlayersCount,
+                    ["pendingShippingBinUnits"] = scheduled.ProgressAtRisk.PendingShippingBinUnits
                 }).Id;
 
             return scheduled;

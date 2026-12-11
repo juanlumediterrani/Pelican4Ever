@@ -1279,6 +1279,10 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
   - **Acotarlo:** queda acotado si G1 y G4 se resuelven (foto única del mismo tick). Comprobar en el spike una venta del mercado comunitario hecha justo antes del checkpoint.
   - **Resultado local (2026-11-06):** la compraventa falla antes del checkpoint: se cobran 100g y se cierra la oferta, pero el comprador remoto no recibe las 17 maderas. `HandleBuyListing` llama desde el host a `Farmer.addItemByMenuIfNecessary`, que retorna para jugadores no locales. El informe inicial dejó G10 bloqueado.
   - **Corrección posterior (2026-11-06):** el propietario aplica la entrega y persiste un recibo; el host guarda la reserva pendiente y paga al vendedor al observar el recibo junto con el inventario. Se verifican dos clientes, rechazo por falta de espacio, reintentos y restauración gzip tras SIGKILL. El comprador recibe una sola vez y el vendedor cobra una sola vez. Ver [validación del mercado](docs/archive/market-validation-2026-11-06.md).
+- **G11 · Cajones de envío personales sin guardar** *(detectado en producción el 2026-12-11; corregido en `TASK-1609`)*
+  - **Qué rompe:** con carteras separadas, cada envío va a `Farmer.personalShippingBin`, que el juego marca `[XmlIgnore]`. Solo el cajón del anfitrión viaja en `SaveGame.shippingBin`; los de los farmhands no se guardan nunca. Vanilla solo guarda de noche, con los cajones ya cobrados; un checkpoint no incluye los de los farmhands y toda carga a mitad de día los deja vacíos. Los dos reinicios del 2026-12-11 (01:01 y 01:34) borraron lo enviado ese día y el rollover de las 02:00 no lo pagó.
+  - **No afecta:** amistad del día (`Friendship.TalkedToToday`, `GiftsToday`), animales (`wasPet`, `fullness`, `happiness`), minicajones (`Chest.separateWalletItems`) ni el cupo diario de XP (`PlayerRecord.SkillExperience`): se guardan. Comprobado en las copias de producción del 2026-12-10/11, iguales antes y después de cada reinicio.
+  - **Sin cubrir, menor:** los buffs que no son de comida (Estatua de las Bendiciones, que exige maestría) y `hasUsedDailyRevive` del Anillo de Fénix tampoco se guardan; una recarga quita la bendición pero permite pedir otra, y devuelve la resurrección del día.
 
 #### 11.1 Tareas
 
@@ -1367,6 +1371,17 @@ Cada gap indica de dónde sale, qué rompe y cómo se acota. Las tareas de abajo
     2. `ProgressAtRiskDto.Summary` indica la hora del último checkpoint.
   * **Resolución:**
     - `SafeRestartCoordinator` (`Schedule(..., restartAfterCheckpoint, lastCheckpoint)`, `ConsumeOnSaveCompleted(..., isCheckpoint)` y `EvaluateProgressAtRisk`), `AdminApiModule` (`--after-checkpoint`/`--checkpoint` y `CheckpointModule.RunBeforeImmediateRestart` previo a `--immediate`) y `CheckpointModule.NotifySaveCompleted(isCheckpoint: true)`. Verificado con `AdminApiLogicTests` y `POST /api/v1/host/restart` en vivo (`mode: after_next_checkpoint`, resumen anclado al último checkpoint).
+
+- [ ] **TASK-1609: Guardar los cajones de envío personales en cada guardado (G11)**
+  * **Análisis Técnico:** `ShippingBinPersistenceModule` (host) copia los cajones personales de los farmhands (`Game1.getAllFarmhands()`, también los desconectados; el del anfitrión ya lo guarda el juego) en los datos de la partida (`Pelican4Ever.PersonalShippingBins`) desde `PersistenceModule.FlushToSaveData`, es decir, en cada checkpoint, guardado de rollover y guardado nativo. Cada objeto va serializado con el `XmlSerializer` del juego (conserva sabor, calidad y precio) y con id, calidad y cantidad por si falla. Al cargar (`SaveLoaded`) los repone solo si la copia es del mismo día de juego (`PersonalShippingBinLogic.ShouldRestore`): el guardado nocturno se hace con los cajones ya cobrados y su copia queda vacía. `ProgressAtRiskDto.PendingShippingBinUnits` y el resumen del reinicio controlado cuentan lo que hay en los cajones.
+  * **Prioridad:** Alta (pérdida de dinero de los jugadores)
+  * **Dependencias:** TASK-1604, TASK-1608.
+  * **Criterios de Aceptación:**
+    1. Tras un checkpoint y un reinicio a mitad de día, los cajones personales vuelven con los mismos objetos y el rollover los paga.
+    2. Una copia de otro día nunca se repone (sin doble cobro).
+    3. Con cartera compartida no cambia nada.
+  * **Progreso:** código y tests (`PersonalShippingBinLogicTests`) en `fix/cajones-envio-checkpoint` (versión 0.6.1, solo host; `MinCompatibleClientVersion` sigue en 0.6.0).
+  * **Verificación local (2026-12-11, copia DEV de `CorazonDevCaptura`, carteras separadas):** un farmhand con 5 chirivías de oro y un vino de fresa iridio (720 g) en el cajón; checkpoint manual (`[ShippingBin] Copia de cajones personales del día 67: 6 objeto(s) de 1 jugador(es)`) y recarga (`Cajones de envío personales repuestos: 6 objeto(s) de 1 jugador(es)`): mismos objetos, calidad, sabor y precio. El cajón del anfitrión lo conserva el juego (`SaveGame.shippingBin`) y no se duplica. Pendiente: confirmar en producción el cobro tras un reinicio a mitad de día.
 
 
 ---
