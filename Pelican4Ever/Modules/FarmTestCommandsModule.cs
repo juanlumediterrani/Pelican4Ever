@@ -226,11 +226,22 @@ namespace Pelican4Ever.Modules
                 return;
             }
 
+            bool byId = filter != null && filter.All(char.IsDigit);
             List<string> matches = events
-                .Where(pair => filter == null || pair.Value.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                .Select(pair => pair.Key.Split('/')[0])
-                .Distinct()
-                .Take(80)
+                .Where(pair => filter == null
+                    || (byId
+                        ? pair.Key.Split('/')[0] == filter
+                        : pair.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                .GroupBy(pair => pair.Key.Split('/')[0])
+                .Select(group =>
+                {
+                    string key = group.First().Key.Split('/')[0];
+                    if (filter == null)
+                        return key;
+                    string script = group.First().Value.Replace('\n', ' ').Replace('\r', ' ');
+                    return $"{key}[{(script.Length > 160 ? script[..160] : script)}]";
+                })
+                .Take(40)
                 .ToList();
             Done(
                 "p4e_list_events",

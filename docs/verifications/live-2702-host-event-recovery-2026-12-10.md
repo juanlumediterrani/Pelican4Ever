@@ -32,6 +32,17 @@
 
 **Cueva de la granja (65).** Inyectado con `p4e_play_event`: el guardia avanzó 5 páginas y, al abrirse la elección permanente de murciélagos o setas, la protegió (`PlayerChoice`, `Protected = true`) sin responder por el jugador.
 
+**Otros casos inyectados con `p4e_play_event` (2026-12-11):**
+
+| Caso | Id | Resultado |
+| --- | --- | --- |
+| Clint y el horno | `992553` | 7 páginas avanzadas por vía nativa |
+| Tablón de encargos especiales | `15389722` | 8 páginas avanzadas |
+| Abuelo | `2146991` | fundido y escena terminados de forma nativa; 0 intentos |
+| Adopción de mascota | `897405` | avanzó, respondió `pet=No` y terminó sin abrir `NamingMenu` |
+
+El evento `831125` (escena de pueblo con varios NPC) se inyectó pero permaneció en fase de fundido sin progreso durante 90 s; el guardia lo respetó con 0 intentos. Queda pendiente instrumentar ese fundido para distinguir un artefacto del host headless de un caso real.
+
 ## 3. Evidencia del cierre del día
 
 - `rollover.completed` del día cerrado 29 → nuevo día 30, con `backupFileName = P4E2702Lab_449617596_20261210_203047_189`.
