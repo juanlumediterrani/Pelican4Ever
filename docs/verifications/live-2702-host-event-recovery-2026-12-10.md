@@ -30,6 +30,8 @@
 
 **Centro Cívico (191393).** Inyectado con `p4e_play_event`: el guardia avanzó 6 páginas de diálogo en `CommunityCenter`, respetó las fases de fundido y diagnosticó un bloqueo transitorio sin forzar la salida del evento.
 
+**Cueva de la granja (65).** Inyectado con `p4e_play_event`: el guardia avanzó 5 páginas y, al abrirse la elección permanente de murciélagos o setas, la protegió (`PlayerChoice`, `Protected = true`) sin responder por el jugador.
+
 ## 3. Evidencia del cierre del día
 
 - `rollover.completed` del día cerrado 29 → nuevo día 30, con `backupFileName = P4E2702Lab_449617596_20261210_203047_189`.
