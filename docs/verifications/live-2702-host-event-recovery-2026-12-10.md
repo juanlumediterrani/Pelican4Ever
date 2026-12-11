@@ -24,7 +24,9 @@
 | `headless`, cápsula (0) | Hoja: `vanilla.night.capsule` → `ConfirmNativeNotice`; 1 intento | Una vez | Objeto `(BC)96` en (9,14) |
 | `headless`, vendaval (5) | Hoja: `vanilla.night.windstorm` → `ConfirmNativeNotice`; 1 intento tras la espera nativa de 14 s | Una vez | `raccoonTreeFallen` en la partida |
 | `headless`, búho (3) | Sin mensaje: ninguna acción; recuperación con 0 intentos | Una vez | Estatua `(BC)95` en (9,14) |
-| `headless`, ataque animal (2) | No aplicable: `setUp()` descartó el evento (sin gallinero con exceso de animales) | Una vez | Requiere partida preparada |
+| `headless`, ataque animal (2) | Ejecutado con el escenario preparado (`p4e_main_coop`, `p4e_animal_probe`): el guardia diagnostica y recupera con 0 intentos | Una vez | El retiro del animal no se materializa con ids sintéticos de exceso; la condición de bloqueo sí se ejercitó |
+
+**Escena de evento actual (Willy, FishShop).** Con el host en `FishShop` (verano, año 1) se reprodujo la escena de entrada de la tienda. El guardia avanzó las páginas informativas por la vía nativa y, al llegar a una pregunta del jugador, la clasificó como `PlayerChoice`, la protegió y dejó de actuar (`Protected = true`, `Escalated = true`, sin más intentos). La decisión no se respondió.
 
 ## 3. Evidencia del cierre del día
 
